@@ -1,7 +1,10 @@
 """
-Robô de Sincronização Automática - Vigilância Epidemiológica de Itatiaia (IBGE 330225)
-Fontes exclusivas (zero dados sintéticos/inventados):
-  1. API Web CGI do TabNet / SIVEP-Gripe / e-SUS Notifica / SINAN da SES-RJ (filtrado estritamente para Itatiaia - 330225)
+Robô de Sincronização Automática Completa - Vigilância Epidemiológica de Itatiaia (IBGE 330225)
+Cobertura total: TODOS os 28 agravos oficiais da SES-RJ + SIVEP-DDA (GEA)
+
+Fontes exclusivas (zero dados sintéticos ou inventados):
+  1. API Web CGI do TabNet / SIVEP-Gripe / e-SUS Notifica / SINAN da SES-RJ
+     (filtrado estritamente para o município de residência Itatiaia - IBGE 330225)
   2. Planilha Google oficial do monitoramento SIVEP-DDA (GEA) publicada em CSV
 
 Executado automaticamente pelo GitHub Actions para atualizar clean_itatiaia.json,
@@ -14,6 +17,7 @@ import json
 import re
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 IBGE_ITATIAIA = "330225"
@@ -33,75 +37,55 @@ SIVEP_DDA_CSV_URL = (
 )
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; VigilanciaItatiaiaBot/2.0)",
+    "User-Agent": "Mozilla/5.0 (compatible; VigilanciaItatiaiaBot/3.0)",
     "Content-Type": "application/x-www-form-urlencoded",
 }
 
-# Endpoints macro (série anual completa 2000-2026) - exclusivamente Itatiaia
-MACRO_ENDPOINTS = [
-    {
-        "name": "Dengue",
-        "def": "sinan/tf_dengue.def",
-        "linha": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
-        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
-        "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
-    },
-    {
-        "name": "Chikungunya",
-        "def": "sinan/tf_chikungunya.def",
-        "linha": "Município RJ Residência|A2.id_mn_resi|1|territorio\\RJ_municip_dhx.cnv",
-        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
-        "incremento": "Casos notificados|= Case when SUM(A2.Notificado)> 0 THEN SUM(A2.Notificado) ELSE 0 END|0|500",
-    },
-    {
-        "name": "Zika",
-        "def": "sinan/tf_zika.def",
-        "linha": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
-        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
-        "incremento": "Casos notificados|= Case when SUM(A2.Notificado)> 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
-    },
+# ==============================================================================
+# TODOS OS 28 AGRAVOS OFICIAIS DA SES-RJ (MACRO 2000-2026 + DIMENSÕES 2016-2026)
+# ==============================================================================
+ALL_SES_RJ_SPECS = [
+    # --- 1. e-SUS Notifica ---
     {
         "name": "COVID-19 (Casos Confirmados)",
         "def": "covid19/esus_sivep.def",
-        "linha": "Município de residência|dbo.td_municipio.no_municipio where dbo.td_municipio.co_municipio = fonte",
+        "linha_mun": "Município de residência|dbo.td_municipio.no_municipio where dbo.td_municipio.co_municipio = fonte",
         "coluna": "Ano de inicio dos sintomas|substring(dt_sintoma,7,4)",
         "incremento": "Casos confirmados|=sum(case when classificacao = 'CONFIRMADO' then 1 else 0 end)",
+        "mun_field": "SMunicípio de residência",
+        "mun_val": "Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês de inicio dos sintomas|substring(dt_sintoma,4,2)",
+            "semana_epi": "Semana epidemiológica de inicio dos sintomas|dbo.td_semana_epi_iso.semana_epi where case when dt_sintoma IS NULL then 'NA' else  substring(dt_sintoma,7,4)+'-'+substring(dt_sintoma,4,2)+'-'+ substring(dt_sintoma,1,2) end = dbo.td_semana_epi_iso.data_iso",
+            "sexo": "Sexo|sexo",
+            "faixa_etaria": "Faixa etária|right('000'+idade,3)|1|covid19/fx_idade.cnv",
+            "bairros": "Bairro|bairro",
+        },
     },
+    # --- 2. SIVEP-Gripe ---
     {
         "name": "SRAG - Hospitalizações (SIVEP-Gripe)",
         "def": "sivep_gripe/sivep_gripe_bas.def",
-        "linha": "Município de residência|td_municipio.no_municipio_rj where td_municipio.co_municipio = coalesce (co_mun_res, '000000')",
+        "linha_mun": "Município de residência|td_municipio.no_municipio_rj where td_municipio.co_municipio = coalesce (co_mun_res, '000000')",
         "coluna": "Ano epidemiológico 1ºs sintomas|left(dt_semana_epid_prim_sint, 4)",
         "incremento": "Número de notificações|=count(*)",
+        "mun_field": "SMunicípio de residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico 1ºs sintomas",
+        "dims": {
+            "mes": "Mês dos primeiros sintomas|right(left(dt_sin_pri, 7), 2)",
+            "semana_epi": "Semana epidemiológica 1ºs sintomas|'Semana ' + right(dt_semana_epid_prim_sint, 2)",
+            "sexo": "Sexo|coalesce(cs_sexo, 'I')|1|sivep_gripe/cs_sexo.cnv",
+            "faixa_etaria": "Faixa etária|coalesce(cod_idade, '0000')|1|sivep_gripe/co_fx_etaria.cnv",
+            "bairros": "Bairro de residência|bairro_completo",
+        },
     },
-    {
-        "name": "Violências (Interpessoal / Autoprovocada)",
-        "def": "sinan/tf_violencia.def",
-        "linha": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
-        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)",
-        "incremento": "Número de Casos|=SUM(A2.CASOS)|0|100",
-    },
-    {
-        "name": "Atendimento Antirrábico Humano",
-        "def": "sinan/tf_antirrabico.def",
-        "linha": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
-        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)|1|SINAN\\CNV\\dt_ano_sint_inv_2007.cnv",
-        "incremento": "Casos Notificados|=SUM(1)|0|100",
-    },
-    {
-        "name": "Tuberculose",
-        "def": "sinan/tf_tuberculose.def",
-        "linha": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi",
-        "coluna": "Ano diagnóstico|SUBSTRING(A2.DT_DIAG,1,4)",
-        "incremento": "Casos Totais|=SUM(A2.CASO_TOTAL)|0|200",
-    },
-]
-
-# Endpoints dimensionais (2016-2026) filtrados estritamente para Itatiaia (330225)
-DIMENSIONAL_SPECS = [
+    # --- 3 a 5. SINAN Arboviroses ---
     {
         "name": "Dengue",
         "def": "sinan/tf_dengue.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
         "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
         "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
         "mun_field": "SMunicípio RJ Residência",
@@ -116,84 +100,9 @@ DIMENSIONAL_SPECS = [
         },
     },
     {
-        "name": "COVID-19 (Casos Confirmados)",
-        "def": "covid19/esus_sivep.def",
-        "coluna": "Ano de inicio dos sintomas|substring(dt_sintoma,7,4)",
-        "incremento": "Casos confirmados|=sum(case when classificacao = 'CONFIRMADO' then 1 else 0 end)",
-        "mun_field": "SMunicípio de residência",
-        "mun_val": "Itatiaia|330225|6",
-        "periodo_field": None,
-        "dims": {
-            "mes": "Mês de inicio dos sintomas|substring(dt_sintoma,4,2)",
-            "semana_epi": "Semana epidemiológica de inicio dos sintomas|dbo.td_semana_epi_iso.semana_epi where case when dt_sintoma IS NULL then 'NA' else  substring(dt_sintoma,7,4)+'-'+substring(dt_sintoma,4,2)+'-'+ substring(dt_sintoma,1,2) end = dbo.td_semana_epi_iso.data_iso",
-            "sexo": "Sexo|sexo",
-            "faixa_etaria": "Faixa etária|right('000'+idade,3)|1|covid19/fx_idade.cnv",
-            "bairros": "Bairro|bairro",
-        },
-    },
-    {
-        "name": "SRAG - Hospitalizações (SIVEP-Gripe)",
-        "def": "sivep_gripe/sivep_gripe_bas.def",
-        "coluna": "Ano epidemiológico 1ºs sintomas|left(dt_semana_epid_prim_sint, 4)",
-        "incremento": "Número de notificações|=count(*)",
-        "mun_field": "SMunicípio de residência",
-        "mun_val": "330225 - Itatiaia|330225|6",
-        "periodo_field": "PAno epidemiológico 1ºs sintomas",
-        "dims": {
-            "mes": "Mês dos primeiros sintomas|right(left(dt_sin_pri, 7), 2)",
-            "semana_epi": "Semana epidemiológica 1ºs sintomas|'Semana ' + right(dt_semana_epid_prim_sint, 2)",
-            "sexo": "Sexo|coalesce(cs_sexo, 'I')|1|sivep_gripe/cs_sexo.cnv",
-            "faixa_etaria": "Faixa etária|coalesce(cod_idade, '0000')|1|sivep_gripe/co_fx_etaria.cnv",
-            "bairros": "Bairro de residência|bairro_completo",
-        },
-    },
-    {
-        "name": "Violências (Interpessoal / Autoprovocada)",
-        "def": "sinan/tf_violencia.def",
-        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)",
-        "incremento": "Número de Casos|=SUM(A2.CASOS)|0|100",
-        "mun_field": "SMunicípio RJ Residência",
-        "mun_val": "330225 - Itatiaia|330225|6",
-        "periodo_field": "PAno notificação",
-        "dims": {
-            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
-            "semana_epi": "Semana epidemiológica da notificação|SUBSTRING(A2.SEM_NOT,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
-            "sexo": "Sexo|A2.CS_SEXO_C",
-            "faixa_etaria": "Faixa Etária violência|A2.NU_IDADE_N|1|SINAN\\CNV\\fxetviol2_dhx.cnv",
-        },
-    },
-    {
-        "name": "Atendimento Antirrábico Humano",
-        "def": "sinan/tf_antirrabico.def",
-        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)|1|SINAN\\CNV\\dt_ano_sint_inv_2007.cnv",
-        "incremento": "Casos Notificados|=SUM(1)|0|100",
-        "mun_field": "SMunicípio RJ Residência",
-        "mun_val": "330225 - Itatiaia|330225|6",
-        "periodo_field": "PAno notificação",
-        "dims": {
-            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
-            "semana_epi": "Semana Epidemilógica de Notificação|RIGHT(A2.SEM_NOT,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
-            "sexo": "Sexo|A2.CS_SEXO",
-            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_C",
-        },
-    },
-    {
-        "name": "Tuberculose",
-        "def": "sinan/tf_tuberculose.def",
-        "coluna": "Ano diagnóstico|SUBSTRING(A2.DT_DIAG,1,4)",
-        "incremento": "Casos Totais|=SUM(A2.CASO_TOTAL)|0|200",
-        "mun_field": "SMunicípio RJ Residência",
-        "mun_val": "330225 - Itatiaia|330225|6",
-        "periodo_field": "PAno diagnóstico",
-        "dims": {
-            "mes": "Mês diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)",
-            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
-            "faixa_etaria": "Faixa etária Tuberculose|A2.NU_IDADE_N|1|SINAN\\CNV\\fxtubenet1_dhx.cnv",
-        },
-    },
-    {
         "name": "Chikungunya",
         "def": "sinan/tf_chikungunya.def",
+        "linha_mun": "Município RJ Residência|A2.id_mn_resi|1|territorio\\RJ_municip_dhx.cnv",
         "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
         "incremento": "Casos notificados|= Case when SUM(A2.Notificado)> 0 THEN SUM(A2.Notificado) ELSE 0 END|0|500",
         "mun_field": "SMunicípio RJ Residência",
@@ -209,6 +118,7 @@ DIMENSIONAL_SPECS = [
     {
         "name": "Zika",
         "def": "sinan/tf_zika.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
         "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
         "incremento": "Casos notificados|= Case when SUM(A2.Notificado)> 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
         "mun_field": "SMunicípio RJ Residência",
@@ -221,6 +131,377 @@ DIMENSIONAL_SPECS = [
             "faixa_etaria": "Faixa Etária|A2.NU_IDADE_N|1|SINAN\\CNV\\fxetdengue_dhx.cnv",
         },
     },
+    # --- 6 a 9. SINAN Violências e Acidentes ---
+    {
+        "name": "Violências (Interpessoal / Autoprovocada)",
+        "def": "sinan/tf_violencia.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)",
+        "incremento": "Número de Casos|=SUM(A2.CASOS)|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno notificação",
+        "dims": {
+            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "semana_epi": "Semana epidemiológica da notificação|SUBSTRING(A2.SEM_NOT,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária violência|A2.NU_IDADE_N|1|SINAN\\CNV\\fxetviol2_dhx.cnv",
+        },
+    },
+    {
+        "name": "Intoxicação Exógena",
+        "def": "Sinan/tf_intoxicacao_exogena.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos 1º sintomas|SUBSTRING(A2.DT_SIN_PRI,1,4)",
+        "incremento": "Casos notificados|= SUM(A2.casos)|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês 1º sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos 1º sintomas|SUBSTRING(A2.SEM_PRI,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_C",
+        },
+    },
+    {
+        "name": "Acidentes por Animais Peçonhentos",
+        "def": "sinan/tf_animais_peconhentos.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and substring(A2.id_mn_resi,1,2) = '33'",
+        "coluna": "Ano Notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)|1|SINAN\\CNV\\dt_ano_sint_inv_2015.cnv",
+        "incremento": "Número de Casos|=SUM(A2.notificado)|0|200",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno Notificação",
+        "dims": {
+            "mes": "Mês Notificação|SUBSTRING(A2.DT_NOTIFIC,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana Notificação|SUBSTRING(A2.SEM_NOT,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxidad13net_dhx.cnv",
+        },
+    },
+    {
+        "name": "Atendimento Antirrábico Humano",
+        "def": "sinan/tf_antirrabico.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)|1|SINAN\\CNV\\dt_ano_sint_inv_2007.cnv",
+        "incremento": "Casos Notificados|=SUM(1)|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno notificação",
+        "dims": {
+            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "semana_epi": "Semana Epidemilógica de Notificação|RIGHT(A2.SEM_NOT,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO",
+            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_C",
+        },
+    },
+    # --- 10 a 11. SINAN Saúde do Trabalhador ---
+    {
+        "name": "Acidente de Trabalho (DART)",
+        "def": "Sinan/tf_acidente_trabalho.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and substring(A2.id_mn_resi,1,2) = '33'",
+        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)",
+        "incremento": "Número de Casos|=SUM(A2.casos)|0|200",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "semana_epi": "Semana epidemiológica notificação|SUBSTRING(A2.SEM_NOT,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa etária SINAN|A2.NU_IDADE_C",
+        },
+    },
+    {
+        "name": "Acidente de Trabalho c/ Material Biológico",
+        "def": "Sinan/tf_acidtrab_biologico.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and substring(A2.id_mn_resi,1,2) = '33'",
+        "coluna": "Ano acidente|SUBSTRING(A2.DT_ACID,1,4)|1|SINAN\\CNV\\ANOS_dhx.CNV",
+        "incremento": "Casos Notificados|=SUM(A2.CASOS)|0|1000",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês acidente|SUBSTRING(A2.DT_ACID,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "semana_epi": "Semana epidemiológica notificação|SUBSTRING(A2.SEM_NOT,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa etária SINAN|A2.NU_IDADE_C",
+        },
+    },
+    # --- 12 a 22. SINAN Doenças Transmissíveis e Crônicas ---
+    {
+        "name": "Tuberculose",
+        "def": "sinan/tf_tuberculose.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi",
+        "coluna": "Ano diagnóstico|SUBSTRING(A2.DT_DIAG,1,4)",
+        "incremento": "Casos Totais|=SUM(A2.CASO_TOTAL)|0|200",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno diagnóstico",
+        "dims": {
+            "mes": "Mês diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa etária Tuberculose|A2.NU_IDADE_N|1|SINAN\\CNV\\fxtubenet1_dhx.cnv",
+        },
+    },
+    {
+        "name": "Hanseníase",
+        "def": "sinan/tf_hanseniase.def",
+        "linha_mun": "Município RJ Residência|CONCAT(td_municipio.co_municipio,CONCAT(' - ',td_municipio.no_municipio))  where td_municipio.co_municipio = A2.id_mn_resi",
+        "coluna": "Ano diagnóstico|SUBSTRING(A2.dt_diag,1,4)|1|SINAN\\CNV\\ANOS_dhx.CNV",
+        "incremento": "Número de Casos¹|=SUM(caso)|0",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês diagnóstico|SUBSTRING(A2.dt_diag,6,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_C",
+        },
+    },
+    {
+        "name": "Hepatites Virais",
+        "def": "sinan/tf_hepatites.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(A2.casos) > 0 THEN SUM(A2.casos) ELSE 0 END|0|500",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_C",
+        },
+    },
+    {
+        "name": "Leptospirose",
+        "def": "sinan/tf_lepto.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|500",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro de Residência|A2.NM_BAIRRO",
+        },
+    },
+    {
+        "name": "Febre Maculosa / Rickettsioses",
+        "def": "sinan/tf_fmaculosa.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro de Residência|A2.NM_BAIRRO",
+        },
+    },
+    {
+        "name": "Esporotricose",
+        "def": "sinan/tf_esporotricose.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro de Residência|A2.NM_BAIRRO",
+        },
+    },
+    {
+        "name": "Leishmaniose Tegumentar Americana",
+        "def": "sinan/tf_lta.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano Diagnóstico|SUBSTRING(A2.DT_DIAG,1,4)",
+        "incremento": "Casos confirmados|CASE WHEN A2.evolucao <> '6' THEN 1 ELSE 0 END|0",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno Diagnóstico",
+        "dims": {
+            "mes": "Mês Diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana Diagnóstico|SUBSTRING(A2.SEM_DIAG,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro do Local Provável|A2.NOBAIINF",
+        },
+    },
+    {
+        "name": "Leishmaniose Visceral",
+        "def": "sinan/tf_leish.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Caso notificados|1",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro do Local Provável|A2.NOBAIINF",
+        },
+    },
+    {
+        "name": "Malária",
+        "def": "sinan/tf_malaria.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|500",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro da infecção|A2.nobaiinf",
+        },
+    },
+    {
+        "name": "Doença de Chagas",
+        "def": "sinan/tf_chagas.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(CAST(A2.Notificado AS INTEGER)) > 0 THEN SUM(CAST(A2.Notificado AS INTEGER)) ELSE 0 END|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro de Residência|A2.NM_BAIRRO",
+        },
+    },
+    {
+        "name": "Esquistossomose",
+        "def": "sinan/tf_esquissotomose.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
+        "incremento": "Casos notificados|= Case when SUM(CAST(A2.Notificado AS INTEGER)) > 0 THEN SUM(CAST(A2.Notificado AS INTEGER)) ELSE 0 END|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno epidemiológico dos sintomas",
+        "dims": {
+            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
+            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etária SINAN|A2.NU_IDADE_N|1|SINAN\\CNV\\fxripsanet_dhx.cnv",
+            "bairros": "Bairro de Residência|A2.NM_BAIRRO",
+        },
+    },
+    # --- 23 a 28. SINAN ISTs / HIV-Aids ---
+    {
+        "name": "Sífilis em Gestante",
+        "def": "sinan/tf_sifilisgestante.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano Diagnóstico|SUBSTRING(A2.DT_DIAG,1,4)",
+        "incremento": "Casos Notificados|=SUM(A2.CASO_NOTIFICADO)|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno Diagnóstico",
+        "dims": {
+            "mes": "Mês diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "sexo": "Sexo|A2.CS_SEXO",
+            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_C",
+        },
+    },
+    {
+        "name": "Sífilis Adquirida",
+        "def": "sinan/tf_sifilis_adquirida.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano 1º sintomas|SUBSTRING(A2.DT_SIN_PRI,1,4)",
+        "incremento": "Casos Notificados|=SUM(A2.notificado)|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno 1º sintomas",
+        "dims": {
+            "mes": "Mês 1º sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_N|1|SINAN\\CNV\\fxidad13net_dhx.CNV",
+        },
+    },
+    {
+        "name": "Sífilis Congênita",
+        "def": "sinan/tf_sifilis.def",
+        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
+        "coluna": "Ano Diagnóstico|SUBSTRING(A2.DT_DIAG,1,4)",
+        "incremento": "Casos Notificados|=SUM(A2.CASO_NOTIFICADO)|0|100",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": "PAno Diagnóstico",
+        "dims": {
+            "mes": "Mês diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "sexo": "Sexo  - criança|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
+            "faixa_etaria": "Faixa Etária  - criança|A2.fx_crianca",
+        },
+    },
+    {
+        "name": "Aids em Adultos",
+        "def": "Sinan/tf_aids_adulto.def",
+        "linha_mun": "Município RJ Residência|CONCAT(td_municipio.co_municipio,CONCAT(' - ',td_municipio.no_municipio))  where td_municipio.co_municipio = A2.id_mn_resi",
+        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)|1|SINAN\\CNV\\dt_ano_sint_inv.cnv",
+        "incremento": "Número de Casos HIV²|=SUM(A2.casosHIV)|0",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,6,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etaria SINAN|A2.FX_SINAN",
+        },
+    },
+    {
+        "name": "Aids em Crianças",
+        "def": "Sinan/tf_aids_crianca.def",
+        "linha_mun": "Município RJ Residência|CONCAT(td_municipio.co_municipio,CONCAT(' - ',td_municipio.no_municipio))  where td_municipio.co_municipio = A2.id_mn_resi",
+        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)|1|SINAN\\CNV\\ANOS_dhx.CNV",
+        "incremento": "Número de Casos HIV²|=SUM(A2.casosHIV)|0",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,6,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "sexo": "Sexo|A2.CS_SEXO_C",
+            "faixa_etaria": "Faixa Etaria criança|A2.FX_5",
+        },
+    },
+    {
+        "name": "HIV em Gestante",
+        "def": "Sinan/tf_hiv_gestante.def",
+        "linha_mun": "Município RJ Residência|CONCAT(td_municipio.co_municipio,CONCAT(' - ',td_municipio.no_municipio))  where td_municipio.co_municipio = A2.id_mn_resi",
+        "coluna": "Ano notificação|SUBSTRING(A2.DT_NOTIFIC,1,4)",
+        "incremento": "Casos em gestantes HIV no período|=SUM(A2.casosHIV)|0",
+        "mun_field": "SMunicípio RJ Residência",
+        "mun_val": "330225 - Itatiaia|330225|6",
+        "periodo_field": None,
+        "dims": {
+            "mes": "Mês notificação|SUBSTRING(A2.DT_NOTIFIC,6,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
+            "faixa_etaria": "Faixa etária da mãe (idade fértil)|A2.fx_SINAN",
+        },
+    },
 ]
 
 
@@ -228,12 +509,13 @@ def post_tabnet_latin1(def_path, pairs):
     """Envia requisição POST ao TabNet SES-RJ codificando estritamente em ISO-8859-1."""
     url = f"http://sistemas.saude.rj.gov.br/tabnetbd/webtabx.exe?{def_path}"
     encoded_pairs = [
-        f"{urllib.parse.quote_plus(k, encoding='latin-1')}={urllib.parse.quote_plus(v, encoding='latin-1')}"
+        f"{urllib.parse.quote_plus(k, encoding='latin-1', errors='ignore')}="
+        f"{urllib.parse.quote_plus(v, encoding='latin-1', errors='ignore')}"
         for k, v in pairs
     ]
     body = "&".join(encoded_pairs).encode("ascii")
     req = urllib.request.Request(url, data=body, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=45) as resp:
+    with urllib.request.urlopen(req, timeout=35) as resp:
         return resp.read().decode("latin-1", errors="ignore")
 
 
@@ -320,7 +602,7 @@ def std_bairro(b):
 
 def calc_epi_week(dt):
     jan1 = datetime(dt.year, 1, 1)
-    dow_sun0 = (jan1.weekday() + 1) % 7  # Sun=0..Sat=6
+    dow_sun0 = (jan1.weekday() + 1) % 7
     start_w1 = jan1 - timedelta(days=dow_sun0) if dow_sun0 <= 3 else jan1 + timedelta(days=7 - dow_sun0)
     diff = (dt - start_w1).days
     if diff < 0:
@@ -336,6 +618,97 @@ def empty_bucket():
         "faixa_etaria": {},
         "bairros": {},
     }
+
+
+def sync_single_disease(spec):
+    """Sincroniza série macro (2000-2026) + todas as dimensões (2016-2026) de 1 agravo em Itatiaia."""
+    name = spec["name"]
+    macro_row = None
+    det_buckets = None
+
+    # 1. Série Macro (2000-2026)
+    try:
+        html = post_tabnet_latin1(
+            spec["def"],
+            [
+                ("Linha", spec["linha_mun"]),
+                ("Coluna", spec["coluna"]),
+                ("Incremento", spec["incremento"]),
+            ],
+        )
+        table = parse_tabnet_table(html)
+        itatiaia_row = next((v for k, v in table.items() if "itatiaia" in k.lower()), None)
+        if itatiaia_row:
+            macro_row = {y: 0 for y in YEARS_ALL}
+            macro_row["Ignorado"] = 0
+            macro_row["Total"] = 0
+            for col, val in itatiaia_row.items():
+                if col in macro_row or col == "Total":
+                    macro_row[col] = val
+    except Exception as e:
+        print(f"Aviso macro ({name}): {e}")
+
+    # 2. Dimensões 2016-2026 (SE, Mês, Bairros, Faixa Etária, Sexo)
+    ag_buckets = {k: empty_bucket() for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]}
+    success_any = False
+    for dim_key, linha_expr in spec.get("dims", {}).items():
+        pairs = [
+            ("Linha", linha_expr),
+            ("Coluna", spec["coluna"]),
+            ("Incremento", spec["incremento"]),
+            (spec["mun_field"], spec["mun_val"]),
+        ]
+        if spec.get("periodo_field"):
+            for y in YEARS_DETAIL:
+                pairs.append((spec["periodo_field"], f"{y}|{y}|4"))
+        try:
+            html = post_tabnet_latin1(spec["def"], pairs)
+            table = parse_tabnet_table(html)
+            if not table:
+                continue
+            success_any = True
+            for row_lbl, cols in table.items():
+                if row_lbl in ("Total", "0"):
+                    continue
+                for y in YEARS_DETAIL:
+                    v = int(cols.get(y, 0))
+                    if v <= 0:
+                        continue
+                    if dim_key == "mes":
+                        mk = std_mes(row_lbl)
+                        if mk:
+                            ag_buckets[y]["mes"][mk] += v
+                            ag_buckets["Consolidado (2016-2026)"]["mes"][mk] += v
+                    elif dim_key == "semana_epi":
+                        sk = std_se(row_lbl)
+                        if sk:
+                            ag_buckets[y]["semana_epi"][sk] += v
+                            ag_buckets["Consolidado (2016-2026)"]["semana_epi"][sk] += v
+                    elif dim_key == "sexo":
+                        sx = std_sexo(row_lbl)
+                        ag_buckets[y]["sexo"][sx] += v
+                        ag_buckets["Consolidado (2016-2026)"]["sexo"][sx] += v
+                    elif dim_key == "faixa_etaria":
+                        ag_buckets[y]["faixa_etaria"][row_lbl] = ag_buckets[y]["faixa_etaria"].get(row_lbl, 0) + v
+                        ag_buckets["Consolidado (2016-2026)"]["faixa_etaria"][row_lbl] = (
+                            ag_buckets["Consolidado (2016-2026)"]["faixa_etaria"].get(row_lbl, 0) + v
+                        )
+                    elif dim_key == "bairros":
+                        bk = std_bairro(row_lbl)
+                        if bk:
+                            ag_buckets[y]["bairros"][bk] = ag_buckets[y]["bairros"].get(bk, 0) + v
+                            ag_buckets["Consolidado (2016-2026)"]["bairros"][bk] = (
+                                ag_buckets["Consolidado (2016-2026)"]["bairros"].get(bk, 0) + v
+                            )
+        except Exception as e:
+            print(f"Aviso dimensão ({name} / {dim_key}): {e}")
+
+    if success_any:
+        det_buckets = ag_buckets
+
+    tot_str = macro_row["Total"] if macro_row else "sem retorno macro"
+    print(f" -> [SES-RJ] {name}: Total = {tot_str} | Dimensões OK = {success_any}")
+    return name, macro_row, det_buckets
 
 
 def fetch_sivep_dda_google_sheet():
@@ -411,12 +784,12 @@ def fetch_sivep_dda_google_sheet():
                 if b_std:
                     gea_det[bk]["bairros"][b_std] = gea_det[bk]["bairros"].get(b_std, 0) + 1
 
-    print(f" -> SIVEP-DDA (GEA): {gea_macro['Total']} registros sincronizados da planilha Google.")
+    print(f" -> [Google Sheets] SIVEP-DDA (GEA): {gea_macro['Total']} registros sincronizados.")
     return gea_macro, gea_det
 
 
 def main():
-    print(f"[{datetime.now().isoformat()}] Iniciando sincronização SES-RJ (Itatiaia 330225) + SIVEP-DDA...")
+    print(f"[{datetime.now().isoformat()}] Iniciando sincronização COMPLETA (28 agravos SES-RJ Itatiaia + SIVEP-DDA)...")
 
     with open("clean_itatiaia_detalhado.json", "r", encoding="utf-8-sig") as f:
         full_data = json.load(f)
@@ -424,89 +797,22 @@ def main():
     macro = full_data.get("historico_macro", {})
     detalhado = full_data.get("detalhado", {})
 
-    # 1. Atualizar Série Histórica Macro (SES-RJ TabNet)
-    for ep in MACRO_ENDPOINTS:
-        name = ep["name"]
-        try:
-            html = post_tabnet_latin1(
-                ep["def"],
-                [("Linha", ep["linha"]), ("Coluna", ep["coluna"]), ("Incremento", ep["incremento"])],
-            )
-            table = parse_tabnet_table(html)
-            itatiaia_row = next((v for k, v in table.items() if "itatiaia" in k.lower()), None)
-            if itatiaia_row:
-                if name not in macro:
-                    macro[name] = {y: 0 for y in YEARS_ALL}
-                    macro[name]["Ignorado"] = 0
-                    macro[name]["Total"] = 0
-                for col, val in itatiaia_row.items():
-                    if col in macro[name] or col == "Total":
-                        macro[name][col] = val
-                print(f" -> [Macro] {name}: Total = {macro[name].get('Total')}")
-        except Exception as e:
-            print(f"Aviso macro ({name}): {e}")
+    # 1. Sincronizar todos os 28 agravos SES-RJ (4 threads paralelas para rapidez e estabilidade)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(sync_single_disease, spec) for spec in ALL_SES_RJ_SPECS]
+        for fut in as_completed(futures):
+            name, macro_row, det_buckets = fut.result()
+            if macro_row is not None:
+                macro[name] = macro_row
+            if det_buckets is not None:
+                detalhado[name] = det_buckets
 
-    # 2. Atualizar Dimensões 2016-2026 (SE, Mês, Bairros, Faixa Etária, Sexo) exclusivamente Itatiaia
-    for spec in DIMENSIONAL_SPECS:
-        name = spec["name"]
-        print(f"Sincronizando dimensões de {name} (2016-2026)...")
-        ag_buckets = {k: empty_bucket() for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]}
-        success_any = False
-
-        for dim_key, linha_expr in spec["dims"].items():
-            pairs = [
-                ("Linha", linha_expr),
-                ("Coluna", spec["coluna"]),
-                ("Incremento", spec["incremento"]),
-                (spec["mun_field"], spec["mun_val"]),
-            ]
-            if spec["periodo_field"]:
-                for y in YEARS_DETAIL:
-                    pairs.append((spec["periodo_field"], f"{y}|{y}|4"))
-            try:
-                html = post_tabnet_latin1(spec["def"], pairs)
-                table = parse_tabnet_table(html)
-                if not table:
-                    continue
-                success_any = True
-                for row_lbl, cols in table.items():
-                    if row_lbl in ("Total", "0"):
-                        continue
-                    for y in YEARS_DETAIL:
-                        v = int(cols.get(y, 0))
-                        if v <= 0:
-                            continue
-                        if dim_key == "mes":
-                            mk = std_mes(row_lbl)
-                            if mk:
-                                ag_buckets[y]["mes"][mk] += v
-                                ag_buckets["Consolidado (2016-2026)"]["mes"][mk] += v
-                        elif dim_key == "semana_epi":
-                            sk = std_se(row_lbl)
-                            if sk:
-                                ag_buckets[y]["semana_epi"][sk] += v
-                                ag_buckets["Consolidado (2016-2026)"]["semana_epi"][sk] += v
-                        elif dim_key == "sexo":
-                            sx = std_sexo(row_lbl)
-                            ag_buckets[y]["sexo"][sx] += v
-                            ag_buckets["Consolidado (2016-2026)"]["sexo"][sx] += v
-                        elif dim_key == "faixa_etaria":
-                            ag_buckets[y]["faixa_etaria"][row_lbl] = ag_buckets[y]["faixa_etaria"].get(row_lbl, 0) + v
-                            ag_buckets["Consolidado (2016-2026)"]["faixa_etaria"][row_lbl] = (
-                                ag_buckets["Consolidado (2016-2026)"]["faixa_etaria"].get(row_lbl, 0) + v
-                            )
-                        elif dim_key == "bairros":
-                            bk = std_bairro(row_lbl)
-                            if bk:
-                                ag_buckets[y]["bairros"][bk] = ag_buckets[y]["bairros"].get(bk, 0) + v
-                                ag_buckets["Consolidado (2016-2026)"]["bairros"][bk] = (
-                                    ag_buckets["Consolidado (2016-2026)"]["bairros"].get(bk, 0) + v
-                                )
-            except Exception as e:
-                print(f"Aviso dimensão ({name} / {dim_key}): {e}")
-
-        if success_any:
-            detalhado[name] = ag_buckets
+    # 2. Garantir que Esporotricose/Chagas/etc. preservem 0 se não retornarem linha de Itatiaia (0 casos no estado)
+    for spec in ALL_SES_RJ_SPECS:
+        if spec["name"] not in macro:
+            macro[spec["name"]] = {y: 0 for y in YEARS_ALL}
+            macro[spec["name"]]["Ignorado"] = 0
+            macro[spec["name"]]["Total"] = 0
 
     # 3. Atualizar SIVEP-DDA (GEA) a partir da Planilha Google
     try:
@@ -539,7 +845,13 @@ def main():
         geral[k] = b
     detalhado["Todos os Agravos (Geral)"] = geral
 
-    # 5. Salvar JSONs e injetar no index.html
+    # 5. Garantir Esporotricose presente no grupo SINAN · Transmissíveis e Crônicas
+    grupos = full_data.get("grupos_sistemas", {})
+    grp_trans = grupos.get("SINAN · Transmissíveis e Crônicas")
+    if isinstance(grp_trans, list) and "Esporotricose" not in grp_trans:
+        grp_trans.append("Esporotricose")
+
+    # 6. Salvar JSONs (sem BOM) e injetar no index.html
     full_data["historico_macro"] = macro
     full_data["detalhado"] = detalhado
     full_data["metadados"]["data_atualizacao"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -559,11 +871,11 @@ def main():
         new_html = html_content[: m_block.start(2)] + compact_json + html_content[m_block.end(2) :]
         with open("index.html", "w", encoding="utf-8") as f:
             f.write(new_html)
-        print("index.html atualizado com a nova base sincronizada!")
+        print("index.html atualizado com sucesso (todos os 28 agravos SES-RJ + SIVEP-DDA)!")
     else:
         print("Aviso: marcador EPIDEMIO_DATA não encontrado no index.html.")
 
-    print("Sincronização concluída com sucesso.")
+    print("Sincronização completa concluída com sucesso.")
 
 
 if __name__ == "__main__":
