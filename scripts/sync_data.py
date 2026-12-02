@@ -418,7 +418,7 @@ def fetch_sivep_dda_google_sheet():
 def main():
     print(f"[{datetime.now().isoformat()}] Iniciando sincronização SES-RJ (Itatiaia 330225) + SIVEP-DDA...")
 
-    with open("clean_itatiaia_detalhado.json", "r", encoding="utf-8") as f:
+    with open("clean_itatiaia_detalhado.json", "r", encoding="utf-8-sig") as f:
         full_data = json.load(f)
 
     macro = full_data.get("historico_macro", {})
@@ -550,16 +550,13 @@ def main():
     with open("clean_itatiaia_detalhado.json", "w", encoding="utf-8") as f:
         json.dump(full_data, f, ensure_ascii=False)
 
-    with open("index.html", "r", encoding="utf-8") as f:
+    with open("index.html", "r", encoding="utf-8-sig") as f:
         html_content = f.read()
 
-    marker_start = "const EPIDEMIO_DATA = "
-    marker_end = ";\n    </script>"
-    idx_start = html_content.find(marker_start)
-    idx_end = html_content.find(marker_end, idx_start)
-    if idx_start != -1 and idx_end != -1:
+    m_block = re.search(r"(const EPIDEMIO_DATA\s*=\s*)([\s\S]*?)(;\s*</script>)", html_content)
+    if m_block:
         compact_json = json.dumps(full_data, ensure_ascii=False)
-        new_html = html_content[: idx_start + len(marker_start)] + compact_json + html_content[idx_end:]
+        new_html = html_content[: m_block.start(2)] + compact_json + html_content[m_block.end(2) :]
         with open("index.html", "w", encoding="utf-8") as f:
             f.write(new_html)
         print("index.html atualizado com a nova base sincronizada!")
