@@ -30,11 +30,11 @@ MESES_NOMES = [
 SE_KEYS = [f"SE {i:02d}" for i in range(1, 54)]
 GEA_NAME = "GEA (Doença Diarreica Aguda)"
 
-SIVEP_DDA_CSV_URL = (
+SIVEP_DDA_BASE_URL = (
     "https://docs.google.com/spreadsheets/d/e/"
     "2PACX-1vSq-KY5nTwZeC9XXC_eOPyEBpdhy3RQDjMzG6JTlg2jKnFASSXH3biI22GbXP_OeA"
-    "/pub?output=csv"
 )
+SIVEP_DDA_CSV_URL = f"{SIVEP_DDA_BASE_URL}/pub?output=csv"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; VigilanciaItatiaiaBot/3.0)",
@@ -711,12 +711,49 @@ def sync_single_disease(spec):
     return name, macro_row, det_buckets
 
 
-def fetch_sivep_dda_google_sheet():
-    """Baixa e consolida os dados reais da planilha Google SIVEP-DDA (GEA)."""
-    print("Baixando planilha oficial SIVEP-DDA (Google Sheets CSV)...")
-    req = urllib.request.Request(SIVEP_DDA_CSV_URL, headers={"User-Agent": HEADERS["User-Agent"]})
+def parse_dda_date(dt_str, default_year="2026"):
+    """Interpreta datas dd/mm/yyyy (incluindo variantes como 18/042026 ou erro de digitação no ano)."""
+    s = (dt_str or "").strip()
+    m = re.match(r"^(\d{1,2})/(\d{1,2})/(\d{2,4})$", s)
+    if not m:
+        m = re.match(r"^(\d{1,2})/(\d{2})(\d{4})$", s)
+    if not m:
+        return None
+    dd, mm = int(m.group(1)), int(m.group(2))
+    yr_raw = m.group(3)
+    yyyy = f"20{yr_raw}" if len(yr_raw) == 2 else yr_raw
+    if not (1 <= mm <= 12 and 1 <= dd <= 31):
+        return None
+    if yyyy not in YEARS_DETAIL:
+        yyyy = default_year
+    return dd, mm, yyyy
+
+
+def fetch_single_dda_tab(tab_info):
+    """Baixa o CSV de uma única aba (SEMANA X) da planilha Google SIVEP-DDA."""
+    gid = tab_info["gid"]
+    url = f"{SIVEP_DDA_BASE_URL}/pub?gid={gid}&single=true&output=csv"
+    req = urllib.request.Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
     with urllib.request.urlopen(req, timeout=30) as resp:
-        csv_text = resp.read().decode("utf-8-sig", errors="replace")
+        return tab_info, resp.read().decode("utf-8-sig", errors="replace")
+
+
+def fetch_sivep_dda_google_sheet():
+    """Descobre automaticamente TODAS as abas (SEMANA 1..N) da planilha Google SIVEP-DDA e consolida todos os registros."""
+    print("Descobrindo todas as abas da planilha oficial SIVEP-DDA (/pubhtml)...")
+    req = urllib.request.Request(f"{SIVEP_DDA_BASE_URL}/pubhtml", headers={"User-Agent": HEADERS["User-Agent"]})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        pub_html = resp.read().decode("utf-8", errors="replace")
+
+    tabs = []
+    for m in re.finditer(r'items\.push\(\{name:\s*"([^"]+)",\s*pageUrl:\s*"([^"]+)",\s*gid:\s*"([^"]+)"', pub_html):
+        tabs.append({"name": m.group(1).strip(), "gid": m.group(3).strip()})
+
+    if not tabs:
+        # Fallback caso o formato HTML mude
+        tabs = [{"name": "SEMANA 1", "gid": "1925110264"}]
+
+    print(f" -> {len(tabs)} abas encontradas na planilha SIVEP-DDA. Baixando em paralelo...")
 
     gea_macro = {y: 0 for y in YEARS_ALL}
     gea_macro["Ignorado"] = 0
@@ -731,61 +768,89 @@ def fetch_sivep_dda_google_sheet():
         b["faixa_etaria"] = {"< 1 ano": 0, "1 a 4 anos": 0, "5 a 9 anos": 0, "10 anos e mais": 0, "Ignorado": 0}
         gea_det[k] = b
 
-    reader = csv.reader(io.StringIO(csv_text))
-    rows = list(reader)
-    for row in rows[4:]:
-        if len(row) < 10:
-            continue
-        dt_str = row[1].strip()
-        m_dt = re.match(r"^(\d{2})/(\d{2})/(\d{4})$", dt_str)
-        if not m_dt:
-            continue
+    tab_results = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(fetch_single_dda_tab, t) for t in tabs]
+        for fut in as_completed(futs):
+            try:
+                tab_results.append(fut.result())
+            except Exception as e:
+                print(f"Aviso ao baixar aba SIVEP-DDA: {e}")
 
-        dd, mm, yyyy = int(m_dt.group(1)), int(m_dt.group(2)), m_dt.group(3)
-        if yyyy in gea_macro:
-            gea_macro[yyyy] += 1
-        gea_macro["Total"] += 1
+    for tab_info, csv_text in tab_results:
+        tab_name = tab_info["name"]
+        m_tab_se = re.search(r"(\d{1,2})", tab_name)
+        tab_se_num = int(m_tab_se.group(1)) if m_tab_se else 0
 
-        if yyyy in YEARS_DETAIL:
-            m_name = MESES_NOMES[mm - 1]
-            se_raw = row[0].strip()
-            se_num = int(se_raw) if re.match(r"^\d{1,2}$", se_raw) else calc_epi_week(datetime(int(yyyy), mm, dd))
-            se_key = f"SE {max(1, min(53, se_num)):02d}"
+        reader = csv.reader(io.StringIO(csv_text))
+        rows = list(reader)
 
-            fx_key = "Ignorado"
-            if row[3].strip().lower() == "x":
-                fx_key = "< 1 ano"
-            elif row[4].strip().lower() == "x":
-                fx_key = "1 a 4 anos"
-            elif row[5].strip().lower() == "x":
-                fx_key = "5 a 9 anos"
-            elif row[6].strip().lower() == "x":
-                fx_key = "10 anos e mais"
-            elif re.match(r"^\d+$", row[2].strip()):
-                age = int(row[2].strip())
-                fx_key = "< 1 ano" if age < 1 else ("1 a 4 anos" if age <= 4 else ("5 a 9 anos" if age <= 9 else "10 anos e mais"))
+        # Detectar o ano predominante da aba (para corrigir eventuais erros de digitação como '1026')
+        yr_votes = {}
+        for r in rows[4:]:
+            if len(r) > 1:
+                my = re.search(r"/(\d{4})$", r[1].strip())
+                if my and my.group(1) in YEARS_DETAIL:
+                    yr_votes[my.group(1)] = yr_votes.get(my.group(1), 0) + 1
+        default_year = max(yr_votes, key=yr_votes.get) if yr_votes else "2026"
 
-            b_std = std_bairro(row[9])
-            z_key = "Rural" if (len(row) > 11 and row[11].strip().lower() == "x") else "Urbana"
-            p_key = "Ignorado"
-            if len(row) > 13 and row[13].strip().lower() == "x":
-                p_key = "Plano A"
-            elif len(row) > 14 and row[14].strip().lower() == "x":
-                p_key = "Plano B"
-            elif len(row) > 15 and row[15].strip().lower() == "x":
-                p_key = "Plano C"
+        for row in rows[4:]:
+            if len(row) < 10:
+                continue
+            parsed_dt = parse_dda_date(row[1], default_year=default_year)
+            if not parsed_dt:
+                continue
 
-            for bk in (yyyy, "Consolidado (2016-2026)"):
-                gea_det[bk]["mes"][m_name] += 1
-                gea_det[bk]["semana_epi"][se_key] += 1
-                gea_det[bk]["faixa_etaria"][fx_key] += 1
-                gea_det[bk]["zona"][z_key] += 1
-                gea_det[bk]["plano_tratamento"][p_key] += 1
-                if b_std:
-                    gea_det[bk]["bairros"][b_std] = gea_det[bk]["bairros"].get(b_std, 0) + 1
+            dd, mm, yyyy = parsed_dt
+            if yyyy in gea_macro:
+                gea_macro[yyyy] += 1
+            gea_macro["Total"] += 1
 
-    print(f" -> [Google Sheets] SIVEP-DDA (GEA): {gea_macro['Total']} registros sincronizados.")
-    return gea_macro, gea_det
+            if yyyy in YEARS_DETAIL:
+                m_name = MESES_NOMES[mm - 1]
+                se_raw = row[0].strip()
+                if 1 <= tab_se_num <= 53:
+                    se_num = tab_se_num
+                elif re.match(r"^\d{1,2}$", se_raw):
+                    se_num = int(se_raw)
+                else:
+                    se_num = calc_epi_week(datetime(int(yyyy), mm, dd))
+                se_key = f"SE {max(1, min(53, se_num)):02d}"
+
+                fx_key = "Ignorado"
+                if row[3].strip().lower() == "x":
+                    fx_key = "< 1 ano"
+                elif row[4].strip().lower() == "x":
+                    fx_key = "1 a 4 anos"
+                elif row[5].strip().lower() == "x":
+                    fx_key = "5 a 9 anos"
+                elif row[6].strip().lower() == "x":
+                    fx_key = "10 anos e mais"
+                elif re.match(r"^\d+$", row[2].strip()):
+                    age = int(row[2].strip())
+                    fx_key = "< 1 ano" if age < 1 else ("1 a 4 anos" if age <= 4 else ("5 a 9 anos" if age <= 9 else "10 anos e mais"))
+
+                b_std = std_bairro(row[9])
+                z_key = "Rural" if (len(row) > 11 and row[11].strip().lower() == "x") else "Urbana"
+                p_key = "Ignorado"
+                if len(row) > 13 and row[13].strip().lower() == "x":
+                    p_key = "Plano A"
+                elif len(row) > 14 and row[14].strip().lower() == "x":
+                    p_key = "Plano B"
+                elif len(row) > 15 and row[15].strip().lower() == "x":
+                    p_key = "Plano C"
+
+                for bk in (yyyy, "Consolidado (2016-2026)"):
+                    gea_det[bk]["mes"][m_name] += 1
+                    gea_det[bk]["semana_epi"][se_key] += 1
+                    gea_det[bk]["faixa_etaria"][fx_key] += 1
+                    gea_det[bk]["zona"][z_key] += 1
+                    gea_det[bk]["plano_tratamento"][p_key] += 1
+                    if b_std:
+                        gea_det[bk]["bairros"][b_std] = gea_det[bk]["bairros"].get(b_std, 0) + 1
+
+    print(f" -> [Google Sheets] SIVEP-DDA (GEA): {gea_macro['Total']} registros sincronizados de {len(tabs)} abas.")
+    return gea_macro, gea_det, tabs
 
 
 def main():
@@ -814,11 +879,13 @@ def main():
             macro[spec["name"]]["Ignorado"] = 0
             macro[spec["name"]]["Total"] = 0
 
-    # 3. Atualizar SIVEP-DDA (GEA) a partir da Planilha Google
+    # 3. Atualizar SIVEP-DDA (GEA) a partir de TODAS as abas da Planilha Google
     try:
-        gea_macro, gea_det = fetch_sivep_dda_google_sheet()
+        gea_macro, gea_det, dda_tabs = fetch_sivep_dda_google_sheet()
         macro[GEA_NAME] = gea_macro
         detalhado[GEA_NAME] = gea_det
+        full_data.setdefault("metadados", {})["sivep_dda_base_url"] = SIVEP_DDA_BASE_URL
+        full_data["metadados"]["sivep_dda_tabs"] = dda_tabs
     except Exception as e:
         print(f"Aviso SIVEP-DDA Google Sheet: {e}")
 
