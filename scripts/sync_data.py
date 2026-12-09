@@ -29,6 +29,7 @@ MESES_NOMES = [
 ]
 SE_KEYS = [f"SE {i:02d}" for i in range(1, 54)]
 GEA_NAME = "GEA (Doença Diarreica Aguda)"
+COVID_NAME = "COVID-19 (Casos Confirmados)"
 
 SIVEP_DDA_BASE_URL = (
     "https://docs.google.com/spreadsheets/d/e/"
@@ -36,34 +37,22 @@ SIVEP_DDA_BASE_URL = (
 )
 SIVEP_DDA_CSV_URL = f"{SIVEP_DDA_BASE_URL}/pub?output=csv"
 
+COVID_SHEET_BASE_URL = (
+    "https://docs.google.com/spreadsheets/d/e/"
+    "2PACX-1vSwJ1GxKM7yaolsNuY09anbmlRwSda96p1x4sNSWdwr4dWO4z5niivgcVoeS1LpGcVZfJR6zvn3aaOn"
+)
+COVID_SHEET_CSV_URL = f"{COVID_SHEET_BASE_URL}/pub?output=csv"
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; VigilanciaItatiaiaBot/3.0)",
     "Content-Type": "application/x-www-form-urlencoded",
 }
 
 # ==============================================================================
-# TODOS OS 28 AGRAVOS OFICIAIS DA SES-RJ (MACRO 2000-2026 + DIMENSÕES 2016-2026)
+# TODOS OS 27 AGRAVOS OFICIAIS DA SES-RJ (COVID-19 e SIVEP-DDA vêm das Planilhas Google)
 # ==============================================================================
 ALL_SES_RJ_SPECS = [
-    # --- 1. e-SUS Notifica ---
-    {
-        "name": "COVID-19 (Casos Confirmados)",
-        "def": "covid19/esus_sivep.def",
-        "linha_mun": "Município de residência|dbo.td_municipio.no_municipio where dbo.td_municipio.co_municipio = fonte",
-        "coluna": "Ano de inicio dos sintomas|substring(dt_sintoma,7,4)",
-        "incremento": "Casos confirmados|=sum(case when classificacao = 'CONFIRMADO' then 1 else 0 end)",
-        "mun_field": "SMunicípio de residência",
-        "mun_val": "Itatiaia|330225|6",
-        "periodo_field": None,
-        "dims": {
-            "mes": "Mês de inicio dos sintomas|substring(dt_sintoma,4,2)",
-            "semana_epi": "Semana epidemiológica de inicio dos sintomas|dbo.td_semana_epi_iso.semana_epi where case when dt_sintoma IS NULL then 'NA' else  substring(dt_sintoma,7,4)+'-'+substring(dt_sintoma,4,2)+'-'+ substring(dt_sintoma,1,2) end = dbo.td_semana_epi_iso.data_iso",
-            "sexo": "Sexo|sexo",
-            "faixa_etaria": "Faixa etária|right('000'+idade,3)|1|covid19/fx_idade.cnv",
-            "bairros": "Bairro|bairro",
-        },
-    },
-    # --- 2. SIVEP-Gripe ---
+    # --- 1. SIVEP-Gripe ---
     {
         "name": "SRAG - Hospitalizações (SIVEP-Gripe)",
         "def": "sivep_gripe/sivep_gripe_bas.def",
@@ -853,6 +842,228 @@ def fetch_sivep_dda_google_sheet():
     return gea_macro, gea_det, tabs
 
 
+def age_to_covid_faixa(age_str):
+    s = (age_str or "").strip()
+    if not re.match(r"^\d+$", s):
+        return "Ignorado"
+    a = int(s)
+    if a < 1:
+        return "Menor de 1 ano"
+    if a <= 4:
+        return "01 a 04 anos"
+    if a <= 9:
+        return "05 a 09 anos"
+    if a <= 19:
+        return "10 a 19 anos"
+    if a <= 29:
+        return "20 a 29 anos"
+    if a <= 39:
+        return "30 a 39 anos"
+    if a <= 49:
+        return "40 a 49 anos"
+    if a <= 59:
+        return "50 a 59 anos"
+    if a <= 69:
+        return "60 a 69 anos"
+    if a <= 79:
+        return "70 a 79 anos"
+    return "80 anos e mais"
+
+
+def std_test_type(raw):
+    u = (raw or "").strip().upper()
+    if not u:
+        return None
+    if "ANTÍGENO" in u or "ANTIGENO" in u:
+        return "Teste Rápido - Antígeno"
+    if "RT-PCR" in u or "PCR" in u:
+        return "RT-PCR"
+    if "RT-LAMP" in u or "LAMP" in u:
+        return "RT-LAMP"
+    if "RÁPIDO" in u or "RAPIDO" in u:
+        if "IGM" in u:
+            return "Teste Rápido - Anticorpo IgM"
+        if "IGG" in u:
+            return "Teste Rápido - Anticorpo IgG"
+        return "Teste Rápido - Anticorpo"
+    if "SOROL" in u or "ELISA" in u or "ECLIA" in u or "CLIA" in u:
+        return raw.strip().title()
+    return raw.strip()
+
+
+def empty_covid_bucket():
+    b = empty_bucket()
+    b["faixa_etaria"] = {
+        "Menor de 1 ano": 0, "01 a 04 anos": 0, "05 a 09 anos": 0, "10 a 19 anos": 0,
+        "20 a 29 anos": 0, "30 a 39 anos": 0, "40 a 49 anos": 0, "50 a 59 anos": 0,
+        "60 a 69 anos": 0, "70 a 79 anos": 0, "80 anos e mais": 0, "Ignorado": 0,
+    }
+    b["covid_extras"] = {
+        "sintomas": {},
+        "vacina_status": {"Vacinado (Sim)": 0, "Não Vacinado": 0, "Ignorado": 0},
+        "vacina_doses_resumo": {
+            "1 Dose": 0,
+            "Mais de 1 Dose (2+)": 0,
+            "Vacinado (Dose N.I.)": 0,
+            "Não Vacinado / Ignorado": 0,
+        },
+        "vacina_doses_detalhe": {
+            "1 Dose": 0,
+            "2 Doses": 0,
+            "3 Doses (c/ Reforço)": 0,
+            "4+ Doses (c/ 2º Reforço)": 0,
+            "Vacinado (Dose N.I.)": 0,
+        },
+        "tipos_teste": {},
+    }
+    return b
+
+
+def fetch_covid_google_sheet():
+    """Baixa e consolida SOMENTE casos confirmados (Reagente/Detectável) da planilha oficial Google de COVID-19."""
+    print("Baixando planilha oficial de COVID-19 (Google Sheets CSV - somente reagentes)...")
+    req = urllib.request.Request(COVID_SHEET_CSV_URL, headers={"User-Agent": HEADERS["User-Agent"]})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        csv_text = resp.read().decode("utf-8-sig", errors="replace")
+
+    covid_macro = {y: 0 for y in YEARS_ALL}
+    covid_macro["Ignorado"] = 0
+    covid_macro["Total"] = 0
+
+    covid_det = {k: empty_covid_bucket() for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]}
+
+    result_cols = [
+        "Resultado RT-PCR", "Resultado RT-LAMP", "Resultado Sorológico IgA",
+        "Resultado Sorológico IgM", "Resultado Sorológico IgG",
+        "Resultado Sorológico Anticorpos Totais", "Resultado Rápido anticorpo IgM",
+        "Resultado Rápido anticorpo IgG", "Resultado Rápido antígeno",
+        "Resultado Outros 1", "Resultado Outros 2", "Resultado Outros 3",
+    ]
+    dedicated_tests = [
+        ("Resultado RT-PCR", "RT-PCR"),
+        ("Resultado RT-LAMP", "RT-LAMP"),
+        ("Resultado Sorológico IgA", "Sorológico IgA"),
+        ("Resultado Sorológico IgM", "Sorológico IgM"),
+        ("Resultado Sorológico IgG", "Sorológico IgG"),
+        ("Resultado Sorológico Anticorpos Totais", "Sorológico Anticorpos Totais"),
+        ("Resultado Rápido anticorpo IgM", "Teste Rápido - Anticorpo IgM"),
+        ("Resultado Rápido anticorpo IgG", "Teste Rápido - Anticorpo IgG"),
+        ("Resultado Rápido antígeno", "Teste Rápido - Antígeno"),
+    ]
+
+    reader = csv.DictReader(io.StringIO(csv_text))
+    for row in reader:
+        # Filtrar estritamente casos confirmados (Reagente / Detectável / Positivo)
+        is_reagente = False
+        for rc in result_cols:
+            val = (row.get(rc) or "").strip()
+            if re.match(r"^(Reagente|Detect[aá]vel|Positivo)$", val, re.IGNORECASE):
+                is_reagente = True
+                break
+        if not is_reagente:
+            continue
+
+        # Data de referência: Data da Notificação (fallback: Data do início dos sintomas)
+        dt_parsed = parse_dda_date(row.get("Data da Notificação"), default_year="2026")
+        if not dt_parsed:
+            dt_parsed = parse_dda_date(row.get("Data do início dos sintomas"), default_year="2026")
+        if not dt_parsed:
+            continue
+
+        dd, mm, yyyy = dt_parsed
+        if yyyy in covid_macro:
+            covid_macro[yyyy] += 1
+        covid_macro["Total"] += 1
+
+        if yyyy not in YEARS_DETAIL:
+            continue
+
+        m_name = MESES_NOMES[mm - 1]
+        se_num = calc_epi_week(datetime(int(yyyy), mm, dd))
+        se_key = f"SE {max(1, min(53, se_num)):02d}"
+        sexo_key = std_sexo(row.get("Sexo") or "")
+        fx_key = age_to_covid_faixa(row.get("Idade"))
+
+        mun_res = (row.get("Município de Residência") or "").strip().lower()
+        if mun_res and "itatiaia" not in mun_res:
+            b_std = "Outros Municípios"
+        else:
+            b_std = std_bairro(row.get("Bairro"))
+
+        # Sintomas (separados por vírgula)
+        sint_raw = (row.get("Sintomas") or "").strip()
+        sint_list = [s.strip() for s in sint_raw.split(",") if s.strip()] if sint_raw else []
+
+        # Vacinação e doses
+        vac_raw = (row.get("Recebeu vacina Covid-19?") or "").strip().lower()
+        doses_raw = (row.get("Doses") or "").strip()
+        dose_tokens = [d.strip() for d in doses_raw.split(",") if d.strip()] if doses_raw else []
+        n_doses = len(dose_tokens)
+
+        if vac_raw == "sim" or n_doses > 0:
+            vac_status = "Vacinado (Sim)"
+            if n_doses == 0:
+                resumo_key = "Vacinado (Dose N.I.)"
+                det_key = "Vacinado (Dose N.I.)"
+            elif n_doses == 1:
+                resumo_key = "1 Dose"
+                det_key = "1 Dose"
+            elif n_doses == 2:
+                resumo_key = "Mais de 1 Dose (2+)"
+                det_key = "2 Doses"
+            elif n_doses == 3:
+                resumo_key = "Mais de 1 Dose (2+)"
+                det_key = "3 Doses (c/ Reforço)"
+            else:
+                resumo_key = "Mais de 1 Dose (2+)"
+                det_key = "4+ Doses (c/ 2º Reforço)"
+        elif vac_raw in ("não", "nao"):
+            vac_status = "Não Vacinado"
+            resumo_key = "Não Vacinado / Ignorado"
+            det_key = None
+        else:
+            vac_status = "Ignorado"
+            resumo_key = "Não Vacinado / Ignorado"
+            det_key = None
+
+        # Tipos de testes realizados (sem duplicar Outros 1 quando já existe coluna dedicada)
+        tests_done = []
+        for col_res, lbl in dedicated_tests:
+            if (row.get(col_res) or "").strip():
+                tests_done.append(lbl)
+        if not tests_done and (row.get("Resultado Outros 1") or "").strip():
+            t1 = std_test_type(row.get("Tipo de Teste Outros 1"))
+            if t1:
+                tests_done.append(t1)
+        for idx_o in ("2", "3"):
+            if (row.get(f"Resultado Outros {idx_o}") or "").strip():
+                to = std_test_type(row.get(f"Tipo de Teste Outros {idx_o}"))
+                if to:
+                    tests_done.append(to)
+
+        for bk in (yyyy, "Consolidado (2016-2026)"):
+            b = covid_det[bk]
+            b["mes"][m_name] += 1
+            b["semana_epi"][se_key] += 1
+            b["sexo"][sexo_key] += 1
+            b["faixa_etaria"][fx_key] = b["faixa_etaria"].get(fx_key, 0) + 1
+            if b_std:
+                b["bairros"][b_std] = b["bairros"].get(b_std, 0) + 1
+
+            ex = b["covid_extras"]
+            for s in sint_list:
+                ex["sintomas"][s] = ex["sintomas"].get(s, 0) + 1
+            ex["vacina_status"][vac_status] += 1
+            ex["vacina_doses_resumo"][resumo_key] += 1
+            if det_key:
+                ex["vacina_doses_detalhe"][det_key] += 1
+            for tt in tests_done:
+                ex["tipos_teste"][tt] = ex["tipos_teste"].get(tt, 0) + 1
+
+    print(f" -> [Google Sheets] COVID-19 (Reagentes): {covid_macro['Total']} casos confirmados sincronizados.")
+    return covid_macro, covid_det
+
+
 def main():
     print(f"[{datetime.now().isoformat()}] Iniciando sincronização COMPLETA (28 agravos SES-RJ Itatiaia + SIVEP-DDA)...")
 
@@ -888,6 +1099,15 @@ def main():
         full_data["metadados"]["sivep_dda_tabs"] = dda_tabs
     except Exception as e:
         print(f"Aviso SIVEP-DDA Google Sheet: {e}")
+
+    # 3b. Atualizar COVID-19 EXCLUSIVAMENTE a partir da Planilha Google (somente reagentes)
+    try:
+        covid_macro, covid_det = fetch_covid_google_sheet()
+        macro[COVID_NAME] = covid_macro
+        detalhado[COVID_NAME] = covid_det
+        full_data.setdefault("metadados", {})["covid_sheet_csv_url"] = COVID_SHEET_CSV_URL
+    except Exception as e:
+        print(f"Aviso COVID-19 Google Sheet: {e}")
 
     # 4. Recalcular agregação "Todos os Agravos (Geral)"
     geral = {}
