@@ -953,6 +953,12 @@ def fetch_covid_google_sheet():
 
     reader = csv.DictReader(io.StringIO(csv_text))
     for row in reader:
+        # Excluir registros marcados como Cancelado (ex.: duplicidades em Evolução Caso / Classificação Final)
+        evol = (row.get("Evolução Caso") or "").strip().lower()
+        classif = (row.get("Classificação Final") or "").strip().lower()
+        if "cancelad" in evol or "cancelad" in classif:
+            continue
+
         # Filtrar estritamente casos confirmados (Reagente / Detectável / Positivo)
         is_reagente = False
         for rc in result_cols:
