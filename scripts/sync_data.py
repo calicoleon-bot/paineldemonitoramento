@@ -727,6 +727,35 @@ def fetch_single_dda_tab(tab_info):
         return tab_info, resp.read().decode("utf-8-sig", errors="replace")
 
 
+def detect_dda_col_map(rows):
+    """Mapeia dinamicamente os índices das colunas de cada aba SIVEP-DDA (com ou sem coluna NOME)."""
+    row0 = [c.strip().upper() for c in rows[0]] if len(rows) > 0 else []
+    row3 = [c.strip().upper() for c in rows[3]] if len(rows) > 3 else []
+
+    def find_exact(arr, target, max_idx=19):
+        for idx, val in enumerate(arr[:max_idx]):
+            if val == target:
+                return idx
+        return None
+
+    has_nome = "NOME" in row0[:6]
+    shift = 1 if has_nome else 0
+
+    return {
+        "dt": find_exact(row0, "DATA DO ATENDIMENTO") if find_exact(row0, "DATA DO ATENDIMENTO") is not None else 1,
+        "idade": find_exact(row0, "IDADE") if find_exact(row0, "IDADE") is not None else (2 + shift),
+        "bairro": find_exact(row0, "BAIRRO") if find_exact(row0, "BAIRRO") is not None else (9 + shift),
+        "m1": find_exact(row3, "< 1") if find_exact(row3, "< 1") is not None else (3 + shift),
+        "f1_4": find_exact(row3, "1 A 4") if find_exact(row3, "1 A 4") is not None else (4 + shift),
+        "f5_9": find_exact(row3, "5 A 9") if find_exact(row3, "5 A 9") is not None else (5 + shift),
+        "f10p": find_exact(row3, "10 +") if find_exact(row3, "10 +") is not None else (6 + shift),
+        "rural": find_exact(row3, "RURAL") if find_exact(row3, "RURAL") is not None else (11 + shift),
+        "pa": find_exact(row3, "A") if find_exact(row3, "A") is not None else (13 + shift),
+        "pb": find_exact(row3, "B") if find_exact(row3, "B") is not None else (14 + shift),
+        "pc": find_exact(row3, "C") if find_exact(row3, "C") is not None else (15 + shift),
+    }
+
+
 def fetch_sivep_dda_google_sheet():
     """Descobre automaticamente TODAS as abas (SEMANA 1..N) da planilha Google SIVEP-DDA e consolida todos os registros."""
     print("Descobrindo todas as abas da planilha oficial SIVEP-DDA (/pubhtml)...")
@@ -775,20 +804,27 @@ def fetch_sivep_dda_google_sheet():
 
         reader = csv.reader(io.StringIO(csv_text))
         rows = list(reader)
+        if len(rows) < 5:
+            continue
+        cmap = detect_dda_col_map(rows)
 
         # Detectar o ano predominante da aba (para corrigir eventuais erros de digitação como '1026')
         yr_votes = {}
+        dt_idx = cmap["dt"]
         for r in rows[4:]:
-            if len(r) > 1:
-                my = re.search(r"/(\d{4})$", r[1].strip())
+            if len(r) > dt_idx:
+                my = re.search(r"/(\d{4})$", r[dt_idx].strip())
                 if my and my.group(1) in YEARS_DETAIL:
                     yr_votes[my.group(1)] = yr_votes.get(my.group(1), 0) + 1
         default_year = max(yr_votes, key=yr_votes.get) if yr_votes else "2026"
 
+        def cell(r, idx):
+            return r[idx].strip() if idx < len(r) else ""
+
         for row in rows[4:]:
             if len(row) < 10:
                 continue
-            parsed_dt = parse_dda_date(row[1], default_year=default_year)
+            parsed_dt = parse_dda_date(cell(row, cmap["dt"]), default_year=default_year)
             if not parsed_dt:
                 continue
 
@@ -799,7 +835,7 @@ def fetch_sivep_dda_google_sheet():
 
             if yyyy in YEARS_DETAIL:
                 m_name = MESES_NOMES[mm - 1]
-                se_raw = row[0].strip()
+                se_raw = cell(row, 0)
                 if 1 <= tab_se_num <= 53:
                     se_num = tab_se_num
                 elif re.match(r"^\d{1,2}$", se_raw):
@@ -809,26 +845,32 @@ def fetch_sivep_dda_google_sheet():
                 se_key = f"SE {max(1, min(53, se_num)):02d}"
 
                 fx_key = "Ignorado"
-                if row[3].strip().lower() == "x":
+                if cell(row, cmap["m1"]).lower() == "x":
                     fx_key = "< 1 ano"
-                elif row[4].strip().lower() == "x":
+                elif cell(row, cmap["f1_4"]).lower() == "x":
                     fx_key = "1 a 4 anos"
-                elif row[5].strip().lower() == "x":
+                elif cell(row, cmap["f5_9"]).lower() == "x":
                     fx_key = "5 a 9 anos"
-                elif row[6].strip().lower() == "x":
+                elif cell(row, cmap["f10p"]).lower() == "x":
                     fx_key = "10 anos e mais"
-                elif re.match(r"^\d+$", row[2].strip()):
-                    age = int(row[2].strip())
-                    fx_key = "< 1 ano" if age < 1 else ("1 a 4 anos" if age <= 4 else ("5 a 9 anos" if age <= 9 else "10 anos e mais"))
+                else:
+                    idade_raw = cell(row, cmap["idade"]).lower()
+                    if "mes" in idade_raw or "dia" in idade_raw:
+                        fx_key = "< 1 ano"
+                    else:
+                        m_age = re.match(r"^(\d+)", idade_raw)
+                        if m_age:
+                            age = int(m_age.group(1))
+                            fx_key = "< 1 ano" if age < 1 else ("1 a 4 anos" if age <= 4 else ("5 a 9 anos" if age <= 9 else "10 anos e mais"))
 
-                b_std = std_bairro(row[9])
-                z_key = "Rural" if (len(row) > 11 and row[11].strip().lower() == "x") else "Urbana"
+                b_std = std_bairro(cell(row, cmap["bairro"]))
+                z_key = "Rural" if cell(row, cmap["rural"]).lower() == "x" else "Urbana"
                 p_key = "Ignorado"
-                if len(row) > 13 and row[13].strip().lower() == "x":
+                if cell(row, cmap["pa"]).lower() == "x":
                     p_key = "Plano A"
-                elif len(row) > 14 and row[14].strip().lower() == "x":
+                elif cell(row, cmap["pb"]).lower() == "x":
                     p_key = "Plano B"
-                elif len(row) > 15 and row[15].strip().lower() == "x":
+                elif cell(row, cmap["pc"]).lower() == "x":
                     p_key = "Plano C"
 
                 for bk in (yyyy, "Consolidado (2016-2026)"):
