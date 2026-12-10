@@ -33,7 +33,7 @@ COVID_NAME = "COVID-19 (Casos Confirmados)"
 
 SIVEP_DDA_BASE_URL = (
     "https://docs.google.com/spreadsheets/d/e/"
-    "2PACX-1vSq-KY5nTwZeC9XXC_eOPyEBpdhy3RQDjMzG6JTlg2jKnFASSXH3biI22GbXP_OeA"
+    "2PACX-1vSNbT5ZklZnJ-mLoYOPRuPgjzOtaL7HWZ8BAEQeNesWY92noNUXXyOeFbHDNEWWDw"
 )
 SIVEP_DDA_CSV_URL = f"{SIVEP_DDA_BASE_URL}/pub?output=csv"
 
@@ -736,7 +736,9 @@ def fetch_sivep_dda_google_sheet():
 
     tabs = []
     for m in re.finditer(r'items\.push\(\{name:\s*"([^"]+)",\s*pageUrl:\s*"([^"]+)",\s*gid:\s*"([^"]+)"', pub_html):
-        tabs.append({"name": m.group(1).strip(), "gid": m.group(3).strip()})
+        t_name = m.group(1).strip()
+        if re.match(r"^SEMANA\s*\d{1,2}$", t_name, re.IGNORECASE):
+            tabs.append({"name": t_name, "gid": m.group(3).strip()})
 
     if not tabs:
         # Fallback caso o formato HTML mude
