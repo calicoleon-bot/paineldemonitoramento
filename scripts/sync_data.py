@@ -49,7 +49,7 @@ HEADERS = {
 }
 
 # ==============================================================================
-# TODOS OS 27 AGRAVOS OFICIAIS DA SES-RJ (COVID-19 e SIVEP-DDA vêm das Planilhas Google)
+# TODOS OS 26 AGRAVOS DA SES-RJ (COVID-19 e GEA via Google Sheets; Dengue via DBF local)
 # ==============================================================================
 ALL_SES_RJ_SPECS = [
     # --- 1. SIVEP-Gripe ---
@@ -70,24 +70,7 @@ ALL_SES_RJ_SPECS = [
             "bairros": "Bairro de residência|bairro_completo",
         },
     },
-    # --- 3 a 5. SINAN Arboviroses ---
-    {
-        "name": "Dengue",
-        "def": "sinan/tf_dengue.def",
-        "linha_mun": "Município RJ Residência|dbo.td_municipio.co_municipio+' - '+dbo.td_municipio.no_municipio  where dbo.td_municipio.co_municipio = A2.id_mn_resi and SUBSTRING(id_mn_resi ,1,2) = '33'",
-        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
-        "incremento": "Casos notificados|= Case when SUM(A2.Notificado) > 0 THEN SUM(A2.Notificado) ELSE 0 END|0|100",
-        "mun_field": "SMunicípio RJ Residência",
-        "mun_val": "330225 - Itatiaia|330225|6",
-        "periodo_field": "PAno epidemiológico dos sintomas",
-        "dims": {
-            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
-            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
-            "sexo": "Sexo|A2.CS_SEXO",
-            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_N|1|SINAN\\CNV\\fxetdengue_dhx.cnv",
-            "bairros": "Bairro de Residência|A2.NM_BAIRRO",
-        },
-    },
+    # --- 3 e 4. SINAN Arboviroses (Dengue excluída: alimentada exclusivamente pelos arquivos DBF locais) ---
     {
         "name": "Chikungunya",
         "def": "sinan/tf_chikungunya.def",
