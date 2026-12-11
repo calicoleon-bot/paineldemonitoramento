@@ -80,6 +80,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": True,
+            "field": "SClassificação Final",
+            "conf_vals": ["Chikungunya|13, 01, 02|2"],
+            "desc_vals": ["Descartado|05|2"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -96,6 +102,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": True,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|01|2"],
+            "desc_vals": ["Descartado|05|2"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -129,6 +141,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": None,
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Intoxicação confirmada|1|1"],
+            "desc_vals": ["Só Exposição|2|1", "Reação Adversa|3|1", "Outro Diagnóstico|4|1", "Síndrome de abstinência|5|1"],
+        },
         "dims": {
             "mes": "Mês 1º sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos 1º sintomas|SUBSTRING(A2.SEM_PRI,5,2)|1|SINAN\\CNV\\semanaep_dhx.cnv",
@@ -241,6 +259,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": None,
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação final",
+            "conf_vals": ["Confirmação laboratorial|1|1", "Confirmação clínico-epidemiológica|2|1"],
+            "desc_vals": ["Descartado|3|1", "Cicatriz sorológica|4|1"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -257,6 +281,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -274,6 +304,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -291,6 +327,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -325,6 +367,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -342,6 +390,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -359,6 +413,16 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno epidemiológico dos sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": [
+                "Dengue Clássico|01|2", "Dengue com complicações|02|2",
+                "Febre Hemorrágica do Dengue|03|2", "Síndrome do Choque do Dengue|04|2",
+                "Dengue|10|2", "Dengue com sinais de alarme|11|2", "Dengue grave|12|2",
+            ],
+            "desc_vals": ["Descartado|05|2"],
+        },
         "dims": {
             "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
             "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
@@ -394,6 +458,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno Diagnóstico",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificacao Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
             "sexo": "Sexo|A2.CS_SEXO",
@@ -409,6 +479,12 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno 1º sintomas",
+        "classif": {
+            "arbovirose": False,
+            "field": "SClassificação Final",
+            "conf_vals": ["Confirmado|1|1"],
+            "desc_vals": ["Descartado|2|1"],
+        },
         "dims": {
             "mes": "Mês 1º sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
             "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
@@ -424,6 +500,17 @@ ALL_SES_RJ_SPECS = [
         "mun_field": "SMunicípio RJ Residência",
         "mun_val": "330225 - Itatiaia|330225|6",
         "periodo_field": "PAno Diagnóstico",
+        "classif": {
+            "arbovirose": False,
+            "field": "SDiagnóstico Final",
+            "conf_vals": [
+                "Sífilis Congênita Recente|1|1",
+                "Sífilis Congênita Tardia|2|1",
+                "Aborto|3|1",
+                "Natimorto|4|1",
+            ],
+            "desc_vals": ["Descartado|5|1"],
+        },
         "dims": {
             "mes": "Mês diagnóstico|SUBSTRING(A2.DT_DIAG,5,2)|1|SINAN\\CNV\\MESES_dhx.CNV",
             "sexo": "Sexo  - criança|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
@@ -592,13 +679,15 @@ def empty_bucket():
     }
 
 
-def sync_single_disease(spec):
-    """Sincroniza série macro (2000-2026) + todas as dimensões (2016-2026) de 1 agravo em Itatiaia."""
+def _query_tabnet_macro_and_dims(spec, extra_pairs=None):
+    """Consulta TabNet SES-RJ (macro 2000-2026 + dimensões 2016-2026) com filtro opcional."""
     name = spec["name"]
-    macro_row = None
-    det_buckets = None
+    extra_pairs = extra_pairs or []
 
-    # 1. Série Macro (2000-2026)
+    macro_row = {y: 0 for y in YEARS_ALL}
+    macro_row["Ignorado"] = 0
+    macro_row["Total"] = 0
+    macro_ok = False
     try:
         html = post_tabnet_latin1(
             spec["def"],
@@ -606,23 +695,22 @@ def sync_single_disease(spec):
                 ("Linha", spec["linha_mun"]),
                 ("Coluna", spec["coluna"]),
                 ("Incremento", spec["incremento"]),
-            ],
+            ] + extra_pairs,
         )
+        macro_ok = True
         table = parse_tabnet_table(html)
         itatiaia_row = next((v for k, v in table.items() if "itatiaia" in k.lower()), None)
         if itatiaia_row:
-            macro_row = {y: 0 for y in YEARS_ALL}
-            macro_row["Ignorado"] = 0
-            macro_row["Total"] = 0
             for col, val in itatiaia_row.items():
                 if col in macro_row or col == "Total":
                     macro_row[col] = val
     except Exception as e:
         print(f"Aviso macro ({name}): {e}")
+        macro_row = None
 
-    # 2. Dimensões 2016-2026 (SE, Mês, Bairros, Faixa Etária, Sexo)
     ag_buckets = {k: empty_bucket() for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]}
     success_any = False
+    dims_ok = True
     for dim_key, linha_expr in spec.get("dims", {}).items():
         pairs = [
             ("Linha", linha_expr),
@@ -633,12 +721,13 @@ def sync_single_disease(spec):
         if spec.get("periodo_field"):
             for y in YEARS_DETAIL:
                 pairs.append((spec["periodo_field"], f"{y}|{y}|4"))
+        pairs.extend(extra_pairs)
         try:
             html = post_tabnet_latin1(spec["def"], pairs)
             table = parse_tabnet_table(html)
+            success_any = True
             if not table:
                 continue
-            success_any = True
             for row_lbl, cols in table.items():
                 if row_lbl in ("Total", "0"):
                     continue
@@ -673,14 +762,88 @@ def sync_single_disease(spec):
                                 ag_buckets["Consolidado (2016-2026)"]["bairros"].get(bk, 0) + v
                             )
         except Exception as e:
+            dims_ok = False
             print(f"Aviso dimensão ({name} / {dim_key}): {e}")
 
-    if success_any:
-        det_buckets = ag_buckets
+    return macro_row if macro_ok else None, (ag_buckets if success_any else None), (macro_ok and dims_ok)
+
+
+def _subtract_buckets(tot_b, conf_b, desc_b):
+    """Calcula bucket Sem Resultado (max(0, total - confirmado - descartado)) sem inventar dados."""
+    sem = empty_bucket()
+    for m in MESES_NOMES:
+        sem["mes"][m] = max(0, tot_b["mes"].get(m, 0) - conf_b["mes"].get(m, 0) - desc_b["mes"].get(m, 0))
+    for s in SE_KEYS:
+        sem["semana_epi"][s] = max(0, tot_b["semana_epi"].get(s, 0) - conf_b["semana_epi"].get(s, 0) - desc_b["semana_epi"].get(s, 0))
+    for sx in ("Feminino", "Masculino", "Ignorado"):
+        sem["sexo"][sx] = max(0, tot_b["sexo"].get(sx, 0) - conf_b["sexo"].get(sx, 0) - desc_b["sexo"].get(sx, 0))
+    for dim in ("faixa_etaria", "bairros"):
+        for k, v in tot_b.get(dim, {}).items():
+            rem = max(0, v - conf_b.get(dim, {}).get(k, 0) - desc_b.get(dim, {}).get(k, 0))
+            if rem > 0:
+                sem[dim][k] = rem
+    return sem
+
+
+def _sum_buckets_into(dst, src):
+    for m in MESES_NOMES:
+        dst["mes"][m] += src["mes"].get(m, 0)
+    for s in SE_KEYS:
+        dst["semana_epi"][s] += src["semana_epi"].get(s, 0)
+    for sx in ("Feminino", "Masculino", "Ignorado"):
+        dst["sexo"][sx] += src["sexo"].get(sx, 0)
+    for dim in ("faixa_etaria", "bairros"):
+        for k, v in src.get(dim, {}).items():
+            if v > 0:
+                dst[dim][k] = dst[dim].get(k, 0) + v
+
+
+def sync_single_disease(spec):
+    """Sincroniza série macro (2000-2026) + todas as dimensões (2016-2026) + classificação quando disponível."""
+    name = spec["name"]
+    macro_row, det_buckets, _ = _query_tabnet_macro_and_dims(spec)
+    classif_macro = None
+
+    c_spec = spec.get("classif")
+    if c_spec and macro_row is not None and det_buckets is not None:
+        field = c_spec["field"]
+        conf_pairs = [(field, v) for v in c_spec["conf_vals"]]
+        desc_pairs = [(field, v) for v in c_spec["desc_vals"]]
+
+        c_macro, c_det, c_ok = _query_tabnet_macro_and_dims(spec, conf_pairs)
+        d_macro, d_det, d_ok = _query_tabnet_macro_and_dims(spec, desc_pairs)
+
+        if c_ok and d_ok and c_macro is not None and d_macro is not None and c_det is not None and d_det is not None:
+            s_macro = {y: max(0, macro_row.get(y, 0) - c_macro.get(y, 0) - d_macro.get(y, 0)) for y in YEARS_ALL}
+            s_macro["Ignorado"] = max(0, macro_row.get("Ignorado", 0) - c_macro.get("Ignorado", 0) - d_macro.get("Ignorado", 0))
+            s_macro["Total"] = max(0, macro_row.get("Total", 0) - c_macro.get("Total", 0) - d_macro.get("Total", 0))
+            classif_macro = {
+                "confirmado": c_macro,
+                "descartado": d_macro,
+                "sem_resultado": s_macro,
+            }
+
+            cons_sem = empty_bucket()
+            for y in YEARS_DETAIL:
+                sem_y = _subtract_buckets(det_buckets[y], c_det[y], d_det[y])
+                _sum_buckets_into(cons_sem, sem_y)
+                det_buckets[y]["por_classif"] = {
+                    "confirmado": c_det[y],
+                    "descartado": d_det[y],
+                    "sem_resultado": sem_y,
+                }
+            det_buckets["Consolidado (2016-2026)"]["por_classif"] = {
+                "confirmado": c_det["Consolidado (2016-2026)"],
+                "descartado": d_det["Consolidado (2016-2026)"],
+                "sem_resultado": cons_sem,
+            }
 
     tot_str = macro_row["Total"] if macro_row else "sem retorno macro"
-    print(f" -> [SES-RJ] {name}: Total = {tot_str} | Dimensões OK = {success_any}")
-    return name, macro_row, det_buckets
+    cls_str = ""
+    if classif_macro:
+        cls_str = f" [Conf:{classif_macro['confirmado']['Total']} Desc:{classif_macro['descartado']['Total']} S/R:{classif_macro['sem_resultado']['Total']}]"
+    print(f" -> [SES-RJ] {name}: Total = {tot_str}{cls_str} | Dimensões OK = {det_buckets is not None}")
+    return name, macro_row, det_buckets, classif_macro
 
 
 def parse_dda_date(dt_str, default_year="2026"):
@@ -1105,16 +1268,27 @@ def main():
 
     macro = full_data.get("historico_macro", {})
     detalhado = full_data.get("detalhado", {})
+    classif_macro = full_data.get("classif_macro", {})
+    classificacao_meta = full_data.get("classificacao_meta", {})
 
-    # 1. Sincronizar todos os 28 agravos SES-RJ (4 threads paralelas para rapidez e estabilidade)
+    # 1. Sincronizar todos os 26 agravos SES-RJ (4 threads paralelas para rapidez e estabilidade)
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [pool.submit(sync_single_disease, spec) for spec in ALL_SES_RJ_SPECS]
         for fut in as_completed(futures):
-            name, macro_row, det_buckets = fut.result()
+            name, macro_row, det_buckets, cls_macro = fut.result()
             if macro_row is not None:
                 macro[name] = macro_row
             if det_buckets is not None:
                 detalhado[name] = det_buckets
+            if cls_macro is not None:
+                classif_macro[name] = cls_macro
+
+    for spec in ALL_SES_RJ_SPECS:
+        if spec.get("classif"):
+            classificacao_meta[spec["name"]] = {
+                "arbovirose": bool(spec["classif"].get("arbovirose", False)),
+                "fonte": "TabNet SES-RJ (Classificação/Diagnóstico Final)",
+            }
 
     # 2. Garantir que Esporotricose/Chagas/etc. preservem 0 se não retornarem linha de Itatiaia (0 casos no estado)
     for spec in ALL_SES_RJ_SPECS:
@@ -1174,6 +1348,8 @@ def main():
     # 6. Salvar JSONs (sem BOM) e injetar no index.html
     full_data["historico_macro"] = macro
     full_data["detalhado"] = detalhado
+    full_data["classif_macro"] = classif_macro
+    full_data["classificacao_meta"] = classificacao_meta
     full_data["metadados"]["data_atualizacao"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with open("clean_itatiaia.json", "w", encoding="utf-8") as f:
