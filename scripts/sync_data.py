@@ -29,7 +29,7 @@ MESES_NOMES = [
 ]
 SE_KEYS = [f"SE {i:02d}" for i in range(1, 54)]
 GEA_NAME = "GEA (Doença Diarreica Aguda)"
-COVID_NAME = "COVID-19 (Casos Confirmados)"
+COVID_NAME = "Covid-19"
 
 SIVEP_DDA_BASE_URL = (
     "https://docs.google.com/spreadsheets/d/e/"
@@ -37,19 +37,13 @@ SIVEP_DDA_BASE_URL = (
 )
 SIVEP_DDA_CSV_URL = f"{SIVEP_DDA_BASE_URL}/pub?output=csv"
 
-COVID_SHEET_BASE_URL = (
-    "https://docs.google.com/spreadsheets/d/e/"
-    "2PACX-1vSwJ1GxKM7yaolsNuY09anbmlRwSda96p1x4sNSWdwr4dWO4z5niivgcVoeS1LpGcVZfJR6zvn3aaOn"
-)
-COVID_SHEET_CSV_URL = f"{COVID_SHEET_BASE_URL}/pub?output=csv"
-
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; VigilanciaItatiaiaBot/3.0)",
     "Content-Type": "application/x-www-form-urlencoded",
 }
 
 # ==============================================================================
-# TODOS OS 26 AGRAVOS DA SES-RJ (COVID-19 e GEA via Google Sheets; Dengue via DBF local)
+# AGRAVOS DA SES-RJ (GEA via Google Sheets; Dengue, Chikungunya e Covid-19 via pastas locais CSV/)
 # ==============================================================================
 ALL_SES_RJ_SPECS = [
     # --- 1. SIVEP-Gripe ---
@@ -70,29 +64,7 @@ ALL_SES_RJ_SPECS = [
             "bairros": "Bairro de residência|bairro_completo",
         },
     },
-    # --- 3 e 4. SINAN Arboviroses (Dengue excluída: alimentada exclusivamente pelos arquivos DBF locais) ---
-    {
-        "name": "Chikungunya",
-        "def": "sinan/tf_chikungunya.def",
-        "linha_mun": "Município RJ Residência|A2.id_mn_resi|1|territorio\\RJ_municip_dhx.cnv",
-        "coluna": "Ano epidemiológico dos sintomas|SUBSTRING(A2.SEM_PRI,1,4)",
-        "incremento": "Casos notificados|= Case when SUM(A2.Notificado)> 0 THEN SUM(A2.Notificado) ELSE 0 END|0|500",
-        "mun_field": "SMunicípio RJ Residência",
-        "mun_val": "330225 - Itatiaia|330225|6",
-        "periodo_field": "PAno epidemiológico dos sintomas",
-        "classif": {
-            "arbovirose": True,
-            "field": "SClassificação Final",
-            "conf_vals": ["Chikungunya|13, 01, 02|2"],
-            "desc_vals": ["Descartado|05|2"],
-        },
-        "dims": {
-            "mes": "Mês epidemiológico dos sintomas|SUBSTRING(A2.DT_SIN_PRI,5,2)|1|SINAN\\CNV\\meses_dhx.cnv",
-            "semana_epi": "Semana epidemiológica dos sintomas|SUBSTRING(A2.SEM_PRI,5,2)",
-            "sexo": "Sexo|A2.CS_SEXO|1|SINAN\\CNV\\sexo_dhx.cnv",
-            "faixa_etaria": "Faixa Etária|A2.NU_IDADE_N|1|SINAN\\CNV\\fxetdengue_dhx.cnv",
-        },
-    },
+    # --- 3 e 4. SINAN Arboviroses (Dengue e Chikungunya excluídas: alimentadas exclusivamente pelas pastas locais CSV/DENGUE e CSV/CHIKUNGUNYA) ---
     {
         "name": "Zika",
         "def": "sinan/tf_zika.def",
@@ -1307,14 +1279,16 @@ def main():
     except Exception as e:
         print(f"Aviso SIVEP-DDA Google Sheet: {e}")
 
-    # 3b. Atualizar COVID-19 EXCLUSIVAMENTE a partir da Planilha Google (somente reagentes)
-    try:
-        covid_macro, covid_det = fetch_covid_google_sheet()
-        macro[COVID_NAME] = covid_macro
-        detalhado[COVID_NAME] = covid_det
-        full_data.setdefault("metadados", {})["covid_sheet_csv_url"] = COVID_SHEET_CSV_URL
-    except Exception as e:
-        print(f"Aviso COVID-19 Google Sheet: {e}")
+    # 3b. COVID-19 é alimentada exclusivamente pela pasta local CSV/Covid-19 (preservada durante execuções TabNet/SIVEP-DDA)
+    full_data.setdefault("metadados", {}).pop("covid_sheet_csv_url", None)
+    if "COVID-19 (Casos Confirmados)" in macro and COVID_NAME not in macro:
+        macro[COVID_NAME] = macro.pop("COVID-19 (Casos Confirmados)")
+    else:
+        macro.pop("COVID-19 (Casos Confirmados)", None)
+    if "COVID-19 (Casos Confirmados)" in detalhado and COVID_NAME not in detalhado:
+        detalhado[COVID_NAME] = detalhado.pop("COVID-19 (Casos Confirmados)")
+    else:
+        detalhado.pop("COVID-19 (Casos Confirmados)", None)
 
     # 4. Recalcular agregação "Todos os Agravos (Geral)"
     geral = {}
