@@ -161,6 +161,15 @@ function Parse-FlexibleDate([string]$raw) {
     }
 }
 
+function Add-BairroMesCount($bucket, [string]$bName, [string]$mName) {
+    if (-not $bName -or -not $mName) { return }
+    $bm = $bucket["bairros_mes"]
+    if (-not $bm.Contains($bName)) { $bm[$bName] = [ordered]@{} }
+    $bMonths = $bm[$bName]
+    if (-not $bMonths.Contains($mName)) { $bMonths[$mName] = 0 }
+    $bMonths[$mName]++
+}
+
 function New-SinanBucket {
     $mes = [ordered]@{}; foreach ($m in $mesesNomes) { $mes[$m] = 0 }
     $se  = [ordered]@{}; foreach ($s in $seKeys) { $se[$s] = 0 }
@@ -173,6 +182,7 @@ function New-SinanBucket {
             "20-39" = 0; "40-59" = 0; "60-64" = 0; "65-69" = 0; "70-79" = 0; "80+" = 0; "Ignorado" = 0
         }
         bairros = [ordered]@{}
+        bairros_mes = [ordered]@{}
     }
 }
 
@@ -210,6 +220,7 @@ function New-CovidBucket {
             "60 a 69 anos" = 0; "70 a 79 anos" = 0; "80 anos e mais" = 0; "Ignorado" = 0
         }
         bairros = [ordered]@{}
+        bairros_mes = [ordered]@{}
         covid_extras = New-CovidExtrasObj
     }
 }
@@ -514,6 +525,7 @@ function Invoke-SinanDiseaseFolder {
                         if ($bStd) {
                             if (-not $targetB["bairros"].Contains($bStd)) { $targetB["bairros"][$bStd] = 0 }
                             $targetB["bairros"][$bStd]++
+                            Add-BairroMesCount $targetB $bStd $mName
                         }
                     }
                 }
@@ -747,6 +759,7 @@ function Invoke-CovidLocalFolder {
                         if ($bStd) {
                             if (-not $tb["bairros"].Contains($bStd)) { $tb["bairros"][$bStd] = 0 }
                             $tb["bairros"][$bStd]++
+                            Add-BairroMesCount $tb $bStd $mName
                         }
                         $ex = $tb["covid_extras"]
                         foreach ($sn in $sintList) {
@@ -872,7 +885,7 @@ $geral = [ordered]@{}
 foreach ($k in ($anosDet + @("Consolidado (2016-2026)"))) {
     $mes = [ordered]@{}; foreach ($m in $mesesNomes) { $mes[$m] = 0 }
     $se  = [ordered]@{}; foreach ($s in $seKeys) { $se[$s] = 0 }
-    $gb = [ordered]@{ mes = $mes; semana_epi = $se; sexo = [ordered]@{ "Feminino" = 0; "Masculino" = 0; "Ignorado" = 0 }; faixa_etaria = [ordered]@{}; bairros = [ordered]@{} }
+    $gb = [ordered]@{ mes = $mes; semana_epi = $se; sexo = [ordered]@{ "Feminino" = 0; "Masculino" = 0; "Ignorado" = 0 }; faixa_etaria = [ordered]@{}; bairros = [ordered]@{}; bairros_mes = [ordered]@{} }
     foreach ($agProp in $full.detalhado.PSObject.Properties) {
         if ($agProp.Name -eq "Todos os Agravos (Geral)") { continue }
         $yd = $agProp.Value.$k; if (-not $yd) { continue }
@@ -882,6 +895,23 @@ foreach ($k in ($anosDet + @("Consolidado (2016-2026)"))) {
         if ($yd.bairros) {
             if ($yd.bairros -is [System.Collections.IDictionary]) { foreach ($bk in $yd.bairros.Keys) { if (-not $gb["bairros"].Contains($bk)) { $gb["bairros"][$bk] = 0 }; $gb["bairros"][$bk] += [int]$yd.bairros[$bk] } }
             else { foreach ($bp in $yd.bairros.PSObject.Properties) { if (-not $gb["bairros"].Contains($bp.Name)) { $gb["bairros"][$bp.Name] = 0 }; $gb["bairros"][$bp.Name] += [int]$bp.Value } }
+        }
+        if ($yd.bairros_mes) {
+            $bmEntries = if ($yd.bairros_mes -is [System.Collections.IDictionary]) { $yd.bairros_mes.GetEnumerator() } else { $yd.bairros_mes.PSObject.Properties }
+            foreach ($bEntry in $bmEntries) {
+                $bName = if ($bEntry.Key) { $bEntry.Key } else { $bEntry.Name }
+                $mObj = $bEntry.Value
+                if (-not $bName -or -not $mObj) { continue }
+                if (-not $gb["bairros_mes"].Contains($bName)) { $gb["bairros_mes"][$bName] = [ordered]@{} }
+                $mEntries = if ($mObj -is [System.Collections.IDictionary]) { $mObj.GetEnumerator() } else { $mObj.PSObject.Properties }
+                foreach ($mEntry in $mEntries) {
+                    $mNm = if ($mEntry.Key) { $mEntry.Key } else { $mEntry.Name }
+                    $mv = [int]$mEntry.Value
+                    if ($mv -le 0) { continue }
+                    if (-not $gb["bairros_mes"][$bName].Contains($mNm)) { $gb["bairros_mes"][$bName][$mNm] = 0 }
+                    $gb["bairros_mes"][$bName][$mNm] += $mv
+                }
+            }
         }
         if ($yd.faixa_etaria) {
             if ($yd.faixa_etaria -is [System.Collections.IDictionary]) { foreach ($fk in $yd.faixa_etaria.Keys) { if (-not $gb["faixa_etaria"].Contains($fk)) { $gb["faixa_etaria"][$fk] = 0 }; $gb["faixa_etaria"][$fk] += [int]$yd.faixa_etaria[$fk] } }

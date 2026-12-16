@@ -648,6 +648,7 @@ def empty_bucket():
         "sexo": {"Feminino": 0, "Masculino": 0, "Ignorado": 0},
         "faixa_etaria": {},
         "bairros": {},
+        "bairros_mes": {},
     }
 
 
@@ -737,6 +738,42 @@ def _query_tabnet_macro_and_dims(spec, extra_pairs=None):
             dims_ok = False
             print(f"Aviso dimensão ({name} / {dim_key}): {e}")
 
+    # Cruzamento Bairro x Mês (somente para anos onde o agravo possui dados de bairro)
+    dims_map = spec.get("dims", {})
+    if "bairros" in dims_map and "mes" in dims_map and spec.get("periodo_field"):
+        for y in YEARS_DETAIL:
+            if not ag_buckets[y]["bairros"]:
+                continue
+            bm_pairs = [
+                ("Linha", dims_map["bairros"]),
+                ("Coluna", dims_map["mes"]),
+                ("Incremento", spec["incremento"]),
+                (spec["mun_field"], spec["mun_val"]),
+                (spec["periodo_field"], f"{y}|{y}|4"),
+            ] + extra_pairs
+            try:
+                html_bm = post_tabnet_latin1(spec["def"], bm_pairs)
+                table_bm = parse_tabnet_table(html_bm)
+                for row_lbl, cols in table_bm.items():
+                    if row_lbl in ("Total", "0"):
+                        continue
+                    bk = std_bairro(row_lbl)
+                    if not bk:
+                        continue
+                    for col_lbl, v in cols.items():
+                        iv = int(v)
+                        if iv <= 0 or col_lbl == "Total":
+                            continue
+                        mk = std_mes(col_lbl)
+                        if not mk:
+                            continue
+                        b_dict_y = ag_buckets[y]["bairros_mes"].setdefault(bk, {})
+                        b_dict_y[mk] = b_dict_y.get(mk, 0) + iv
+                        b_dict_c = ag_buckets["Consolidado (2016-2026)"]["bairros_mes"].setdefault(bk, {})
+                        b_dict_c[mk] = b_dict_c.get(mk, 0) + iv
+            except Exception as e:
+                print(f"Aviso dimensão cruzada ({name} / bairros_mes / {y}): {e}")
+
     return macro_row if macro_ok else None, (ag_buckets if success_any else None), (macro_ok and dims_ok)
 
 
@@ -754,6 +791,13 @@ def _subtract_buckets(tot_b, conf_b, desc_b):
             rem = max(0, v - conf_b.get(dim, {}).get(k, 0) - desc_b.get(dim, {}).get(k, 0))
             if rem > 0:
                 sem[dim][k] = rem
+    for bk, m_map in tot_b.get("bairros_mes", {}).items():
+        c_map = conf_b.get("bairros_mes", {}).get(bk, {})
+        d_map = desc_b.get("bairros_mes", {}).get(bk, {})
+        for mk, mv in m_map.items():
+            rem = max(0, mv - c_map.get(mk, 0) - d_map.get(mk, 0))
+            if rem > 0:
+                sem["bairros_mes"].setdefault(bk, {})[mk] = rem
     return sem
 
 
@@ -768,6 +812,11 @@ def _sum_buckets_into(dst, src):
         for k, v in src.get(dim, {}).items():
             if v > 0:
                 dst[dim][k] = dst[dim].get(k, 0) + v
+    for bk, m_map in src.get("bairros_mes", {}).items():
+        for mk, mv in m_map.items():
+            if mv > 0:
+                d_map = dst["bairros_mes"].setdefault(bk, {})
+                d_map[mk] = d_map.get(mk, 0) + mv
 
 
 def sync_single_disease(spec):
@@ -999,6 +1048,8 @@ def fetch_sivep_dda_google_sheet():
                     gea_det[bk]["plano_tratamento"][p_key] += 1
                     if b_std:
                         gea_det[bk]["bairros"][b_std] = gea_det[bk]["bairros"].get(b_std, 0) + 1
+                        bm_map = gea_det[bk]["bairros_mes"].setdefault(b_std, {})
+                        bm_map[m_name] = bm_map.get(m_name, 0) + 1
 
     print(f" -> [Google Sheets] SIVEP-DDA (GEA): {gea_macro['Total']} registros sincronizados de {len(tabs)} abas.")
     return gea_macro, gea_det, tabs
@@ -1308,6 +1359,11 @@ def main():
                 b["sexo"][sx] += yd.get("sexo", {}).get(sx, 0)
             for bk, bv in yd.get("bairros", {}).items():
                 b["bairros"][bk] = b["bairros"].get(bk, 0) + bv
+            for bk, m_map in yd.get("bairros_mes", {}).items():
+                for mk, mv in m_map.items():
+                    if mv > 0:
+                        dm = b["bairros_mes"].setdefault(bk, {})
+                        dm[mk] = dm.get(mk, 0) + mv
             for fk, fv in yd.get("faixa_etaria", {}).items():
                 b["faixa_etaria"][fk] = b["faixa_etaria"].get(fk, 0) + fv
         geral[k] = b

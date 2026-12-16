@@ -1334,6 +1334,34 @@ $htmlHead = @'
             margin-top: 3px;
         }
 
+        .hud-select {
+            background: rgba(8, 15, 27, 0.92);
+            color: #f1f5f9;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            border-radius: 7px;
+            padding: 6px 12px;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+            min-width: 210px;
+            max-width: 320px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .hud-select:hover, .hud-select:focus {
+            border-color: var(--emerald-neon);
+            box-shadow: 0 0 0 2px rgba(0, 255, 157, 0.16);
+        }
+        .hud-table tbody tr.row-clickable {
+            cursor: pointer;
+            transition: background 0.16s ease;
+        }
+        .hud-table tbody tr.row-selected {
+            background: rgba(0, 255, 157, 0.1) !important;
+            box-shadow: inset 3px 0 0 var(--emerald-neon);
+        }
+
         /* FOOTER */
         footer.hud-footer {
             margin-top: auto;
@@ -1716,6 +1744,24 @@ $htmlHead = @'
                             </table>
                         </div>
                     </div>
+
+                    <div class="hud-card" id="neighborhoodMonthCard" style="grid-column: 1 / -1; display: none;">
+                        <div class="hud-card-header" style="flex-wrap: wrap; gap: 10px;">
+                            <div class="hud-card-title">
+                                <span class="title-accent-line"></span>
+                                <span>Bairro por Mês · Evolução Mensal (Janeiro a Dezembro)</span>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                <label for="neighborhoodMonthSelect" style="font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); text-transform: uppercase;">Bairro:</label>
+                                <select id="neighborhoodMonthSelect" class="hud-select" onchange="selectNeighborhood(this.value)"></select>
+                                <span class="hud-tag" id="neighborhoodMonthBadge">--</span>
+                            </div>
+                        </div>
+                        <div class="dda-clinical-strip" id="neighborhoodMonthStrip" style="display: none; margin-bottom: 12px;"></div>
+                        <div class="chart-box" style="min-height: 300px;">
+                            <canvas id="chartBairrosMes"></canvas>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -1986,6 +2032,7 @@ $htmlFoot = @'
             epiweek: null,
             seasonality: null,
             bairros: null,
+            bairrosMes: null,
             age: null,
             sex: null,
             covidSymptoms: null,
@@ -2002,6 +2049,8 @@ $htmlFoot = @'
         const ANOS_DETALHADOS = ["2016","2017","2018","2019","2020","2021","2022","2023","2024","2025","2026"];
         let liveStatusGEA = "";
         let liveStatusCOVID = "";
+        let selectedNeighborhood = null;
+        let lastNeighborhoodState = null;
 
         // Shared Chart Tooltip Config
         const HUD_TOOLTIP = {
@@ -2130,6 +2179,7 @@ $htmlFoot = @'
             const sexo = { Feminino: 0, Masculino: 0, Ignorado: 0 };
             const faixa_etaria = {};
             const bairros = {};
+            const bairros_mes = {};
             activeKeys.forEach(ck => {
                 const cb = byClassif?.[ck];
                 if (!cb) return;
@@ -2144,8 +2194,14 @@ $htmlFoot = @'
                     if (k !== "Total" && k !== "0") faixa_etaria[k] = (faixa_etaria[k] || 0) + v;
                 });
                 if (cb.bairros) Object.entries(cb.bairros).forEach(([k, v]) => bairros[k] = (bairros[k] || 0) + v);
+                if (cb.bairros_mes) Object.entries(cb.bairros_mes).forEach(([bName, mMap]) => {
+                    if (!bairros_mes[bName]) bairros_mes[bName] = {};
+                    Object.entries(mMap || {}).forEach(([mNm, mv]) => {
+                        bairros_mes[bName][mNm] = (bairros_mes[bName][mNm] || 0) + (Number(mv) || 0);
+                    });
+                });
             });
-            return { mes, semana_epi, sexo, faixa_etaria, bairros };
+            return { mes, semana_epi, sexo, faixa_etaria, bairros, bairros_mes };
         }
 
         function getFilteredYearData() {
@@ -3794,6 +3850,16 @@ $htmlFoot = @'
                     maintainAspectRatio: false,
                     animation: { duration: 600, easing: 'easeOutQuart' },
                     layout: { padding: { right: 54 } },
+                    onClick: (_, elements) => {
+                        if (elements && elements.length > 0 && top12[elements[0].index]) {
+                            selectNeighborhood(top12[elements[0].index][0]);
+                        }
+                    },
+                    onHover: (event, elements) => {
+                        if (event?.native?.target) {
+                            event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                        }
+                    },
                     plugins: {
                         legend: {
                             display: hasCls,
@@ -3818,9 +3884,23 @@ $htmlFoot = @'
                 }
             });
 
+            lastNeighborhoodState = { fy, entries };
+            renderNeighborhoodMonthChart(fy, entries);
+            renderNeighborhoodTable(fy, entries, totalB);
+        }
+
+        function renderNeighborhoodTable(fy, entries, totalB) {
+            const hasCls = Boolean(fy.byClassif);
             const thead = document.getElementById("theadBairros");
             const tbody = document.querySelector("#tableBairros tbody");
             tbody.innerHTML = "";
+
+            const bindRowClick = (tr, bName) => {
+                tr.classList.add("row-clickable");
+                if (selectedNeighborhood === bName) tr.classList.add("row-selected");
+                tr.title = `Clique para visualizar a evolução mensal de ${bName}`;
+                tr.onclick = () => selectNeighborhood(bName);
+            };
 
             if (hasCls && fy.arb) {
                 thead.innerHTML = `<tr><th>#</th><th>Bairro</th><th style="color:#38bdf8;">Prov.</th><th style="color:#fca5a5;">Conf.</th><th style="color:#fcd34d;">S/Res</th><th style="color:#6ee7b7;">Desc.</th><th>Total</th></tr>`;
@@ -3838,6 +3918,7 @@ $htmlFoot = @'
                         <td style="font-family:var(--font-mono);color:#6ee7b7;">${d.toLocaleString('pt-BR')}</td>
                         <td style="font-family:var(--font-mono);font-weight:700;color:#fff;">${bCount.toLocaleString('pt-BR')}</td>
                     `;
+                    bindRowClick(tr, bName);
                     tbody.appendChild(tr);
                 });
             } else if (hasCls) {
@@ -3855,6 +3936,7 @@ $htmlFoot = @'
                         <td style="font-family:var(--font-mono);color:#fcd34d;">${s.toLocaleString('pt-BR')}</td>
                         <td style="font-family:var(--font-mono);font-weight:700;color:#fff;">${bCount.toLocaleString('pt-BR')}</td>
                     `;
+                    bindRowClick(tr, bName);
                     tbody.appendChild(tr);
                 });
             } else {
@@ -3875,9 +3957,194 @@ $htmlFoot = @'
                             </div>
                         </td>
                     `;
+                    bindRowClick(tr, bName);
                     tbody.appendChild(tr);
                 });
             }
+        }
+
+        function selectNeighborhood(bName) {
+            if (!bName) return;
+            selectedNeighborhood = bName;
+            if (lastNeighborhoodState) {
+                const totalB = lastNeighborhoodState.entries.reduce((acc, cur) => acc + cur[1], 0);
+                renderNeighborhoodMonthChart(lastNeighborhoodState.fy, lastNeighborhoodState.entries);
+                renderNeighborhoodTable(lastNeighborhoodState.fy, lastNeighborhoodState.entries, totalB);
+            }
+        }
+
+        function getBairroMonthSeries(bucket, bName) {
+            const mMap = bucket?.bairros_mes?.[bName] || {};
+            return MESES_LIST.map(m => Number(mMap[m] || 0));
+        }
+
+        function hasBairroMesData(bucket, bName) {
+            const mMap = bucket?.bairros_mes?.[bName];
+            if (!mMap) return false;
+            return Object.values(mMap).some(v => Number(v) > 0);
+        }
+
+        function renderNeighborhoodMonthChart(fy, entries) {
+            const card = document.getElementById("neighborhoodMonthCard");
+            const sel  = document.getElementById("neighborhoodMonthSelect");
+            const badge = document.getElementById("neighborhoodMonthBadge");
+            const strip = document.getElementById("neighborhoodMonthStrip");
+            if (!card || !sel) return;
+
+            const hasCls = Boolean(fy.byClassif);
+            const validEntries = entries.filter(([bName]) => {
+                if (hasBairroMesData(fy.bucket, bName)) return true;
+                if (hasCls) {
+                    return ["confirmado", "descartado", "sem_resultado"].some(ck => hasBairroMesData(fy.byClassif[ck], bName));
+                }
+                return false;
+            });
+
+            if (validEntries.length === 0) {
+                card.style.display = "none";
+                if (charts.bairrosMes) { charts.bairrosMes.destroy(); charts.bairrosMes = null; }
+                return;
+            }
+
+            card.style.display = "block";
+            if (!selectedNeighborhood || !validEntries.some(([b]) => b === selectedNeighborhood)) {
+                selectedNeighborhood = validEntries[0][0];
+            }
+
+            sel.innerHTML = "";
+            validEntries.forEach(([bName, bVal]) => {
+                const opt = document.createElement("option");
+                opt.value = bName;
+                opt.textContent = `${bName} (${bVal.toLocaleString('pt-BR')})`;
+                if (bName === selectedNeighborhood) opt.selected = true;
+                sel.appendChild(opt);
+            });
+
+            const bSel = selectedNeighborhood;
+            const totalFilteredB = getBairroMonthSeries(fy.bucket, bSel).reduce((a, c) => a + c, 0);
+
+            if (hasCls) {
+                const cArr = getBairroMonthSeries(fy.byClassif.confirmado, bSel);
+                const sArr = getBairroMonthSeries(fy.byClassif.sem_resultado, bSel);
+                const dArr = getBairroMonthSeries(fy.byClassif.descartado, bSel);
+                const cSum = cArr.reduce((a, x) => a + x, 0);
+                const sSum = sArr.reduce((a, x) => a + x, 0);
+                const dSum = dArr.reduce((a, x) => a + x, 0);
+                const totAll = cSum + sSum + dSum;
+
+                badge.textContent = `${bSel.toUpperCase()} · ${totalFilteredB.toLocaleString('pt-BR')} CASOS`;
+                strip.style.display = "grid";
+                strip.innerHTML = (fy.arb ? `
+                    <div class="dda-mini-card">
+                        <div class="lbl">Casos Prováveis</div>
+                        <div class="val" style="color: #38bdf8;">${(cSum + sSum).toLocaleString('pt-BR')}</div>
+                    </div>` : "") + `
+                    <div class="dda-mini-card">
+                        <div class="lbl">Confirmados</div>
+                        <div class="val" style="color: #fca5a5;">${cSum.toLocaleString('pt-BR')}</div>
+                    </div>
+                    <div class="dda-mini-card">
+                        <div class="lbl">Descartados</div>
+                        <div class="val" style="color: #6ee7b7;">${dSum.toLocaleString('pt-BR')}</div>
+                    </div>
+                    <div class="dda-mini-card">
+                        <div class="lbl">Sem Resultado</div>
+                        <div class="val" style="color: #fcd34d;">${sSum.toLocaleString('pt-BR')}</div>
+                    </div>
+                    <div class="dda-mini-card">
+                        <div class="lbl">Total no Bairro</div>
+                        <div class="val" style="color: #ffffff;">${totAll.toLocaleString('pt-BR')}</div>
+                    </div>
+                `;
+            } else {
+                badge.textContent = `${bSel.toUpperCase()} · ${totalFilteredB.toLocaleString('pt-BR')} CASOS`;
+                strip.style.display = "none";
+                strip.innerHTML = "";
+            }
+
+            const multiCls = hasCls && fy.activeKeys.length > 1;
+            const ctxBM = document.getElementById("chartBairrosMes").getContext("2d");
+            if (charts.bairrosMes) charts.bairrosMes.destroy();
+
+            let datasets = [];
+            if (hasCls) {
+                if (fy.arb && fy.activeKeys.includes("confirmado") && fy.activeKeys.includes("sem_resultado")) {
+                    const cArr = getBairroMonthSeries(fy.byClassif.confirmado, bSel);
+                    const sArr = getBairroMonthSeries(fy.byClassif.sem_resultado, bSel);
+                    datasets.push({
+                        type: 'line',
+                        label: 'Casos Prováveis (Conf. + S/Res)',
+                        data: MESES_LIST.map((_, i) => cArr[i] + sArr[i]),
+                        borderColor: '#38bdf8',
+                        backgroundColor: 'rgba(56, 189, 248, 0.14)',
+                        borderWidth: 2,
+                        borderDash: [5, 4],
+                        tension: 0.34,
+                        pointRadius: 3.5,
+                        pointBackgroundColor: '#38bdf8',
+                        fill: false,
+                        order: 0
+                    });
+                }
+                fy.activeKeys.forEach(ck => {
+                    const meta = CLS_META[ck];
+                    datasets.push({
+                        type: 'bar',
+                        label: meta.label,
+                        data: getBairroMonthSeries(fy.byClassif[ck], bSel),
+                        backgroundColor: meta.bg,
+                        borderColor: meta.color,
+                        borderWidth: 1,
+                        borderRadius: 4,
+                        stack: 'bm',
+                        order: 1
+                    });
+                });
+            } else {
+                const vals = getBairroMonthSeries(fy.bucket, bSel);
+                const maxVal = Math.max(...vals, 1);
+                datasets.push({
+                    type: 'bar',
+                    label: bSel,
+                    data: vals,
+                    backgroundColor: vals.map(v => v === maxVal && v > 0 ? 'rgba(0, 255, 157, 0.85)' : 'rgba(6, 182, 212, 0.72)'),
+                    borderColor: vals.map(v => v === maxVal && v > 0 ? '#00ff9d' : '#38bdf8'),
+                    borderWidth: 1,
+                    borderRadius: 6
+                });
+            }
+
+            charts.bairrosMes = new Chart(ctxBM, {
+                type: 'bar',
+                data: { labels: MESES_LIST.map(m => m.slice(0, 3).toUpperCase()), datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 550, easing: 'easeOutQuart' },
+                    layout: { padding: { top: 26 } },
+                    plugins: {
+                        legend: {
+                            display: hasCls,
+                            position: 'top',
+                            labels: { color: '#e2e8f0', boxWidth: 12, padding: 14, font: { family: "'Plus Jakarta Sans', sans-serif", size: 11 } }
+                        },
+                        tooltip: HUD_TOOLTIP,
+                        datalabels: {
+                            color: '#f8fafc',
+                            anchor: (ctx) => ctx.dataset.type === 'line' ? 'end' : (multiCls ? 'center' : 'end'),
+                            align: (ctx) => ctx.dataset.type === 'line' ? 'top' : (multiCls ? 'center' : 'top'),
+                            offset: (ctx) => (multiCls && ctx.dataset.type !== 'line') ? 0 : 4,
+                            display: (ctx) => ctx.dataset.data[ctx.dataIndex] > 0 && (multiCls ? 'auto' : true),
+                            font: { family: "'JetBrains Mono', monospace", size: multiCls ? 9.5 : 10.5, weight: '700' },
+                            formatter: (v) => v > 0 ? v.toLocaleString('pt-BR') : ''
+                        }
+                    },
+                    scales: {
+                        x: { stacked: multiCls, grid: { display: false }, ticks: { color: '#94a3b8', font: { family: "'JetBrains Mono', monospace", size: 10.5 } } },
+                        y: { stacked: multiCls, beginAtZero: true, grid: { color: 'rgba(255, 255, 255, 0.04)' }, ticks: { color: '#94a3b8', font: { family: "'JetBrains Mono', monospace", size: 10 } } }
+                    }
+                }
+            });
         }
 
         // =====================================================================
@@ -4306,7 +4573,8 @@ $htmlFoot = @'
                 plano_tratamento: { "Plano A": 0, "Plano B": 0, "Plano C": 0, "Ignorado": 0 },
                 zona: { "Urbana": 0, "Rural": 0 },
                 faixa_etaria: { "< 1 ano": 0, "1 a 4 anos": 0, "5 a 9 anos": 0, "10 anos e mais": 0, "Ignorado": 0 },
-                bairros: {}
+                bairros: {},
+                bairros_mes: {}
             };
         }
 
@@ -4476,7 +4744,11 @@ $htmlFoot = @'
                                 newDet[bk].faixa_etaria[fxKey]++;
                                 newDet[bk].zona[zKey]++;
                                 newDet[bk].plano_tratamento[pKey]++;
-                                if (bStd) newDet[bk].bairros[bStd] = (newDet[bk].bairros[bStd] || 0) + 1;
+                                if (bStd) {
+                                    newDet[bk].bairros[bStd] = (newDet[bk].bairros[bStd] || 0) + 1;
+                                    if (!newDet[bk].bairros_mes[bStd]) newDet[bk].bairros_mes[bStd] = {};
+                                    newDet[bk].bairros_mes[bStd][mName] = (newDet[bk].bairros_mes[bStd][mName] || 0) + 1;
+                                }
                             });
                         }
                     }
@@ -4763,7 +5035,7 @@ $htmlFoot = @'
                 const bucket = {
                     mes, semana_epi: se,
                     sexo: { Feminino: 0, Masculino: 0, Ignorado: 0 },
-                    faixa_etaria: {}, bairros: {}
+                    faixa_etaria: {}, bairros: {}, bairros_mes: {}
                 };
                 for (const [agName, agObj] of Object.entries(EPIDEMIO_DATA.detalhado)) {
                     if (agName === "Todos os Agravos (Geral)") continue;
@@ -4777,6 +5049,12 @@ $htmlFoot = @'
                         bucket.sexo.Ignorado += (yd.sexo.Ignorado || 0);
                     }
                     if (yd.bairros) Object.entries(yd.bairros).forEach(([k, v]) => bucket.bairros[k] = (bucket.bairros[k] || 0) + v);
+                    if (yd.bairros_mes) Object.entries(yd.bairros_mes).forEach(([bName, mMap]) => {
+                        if (!bucket.bairros_mes[bName]) bucket.bairros_mes[bName] = {};
+                        Object.entries(mMap || {}).forEach(([mNm, mv]) => {
+                            bucket.bairros_mes[bName][mNm] = (bucket.bairros_mes[bName][mNm] || 0) + (Number(mv) || 0);
+                        });
+                    });
                     if (yd.faixa_etaria) Object.entries(yd.faixa_etaria).forEach(([k, v]) => bucket.faixa_etaria[k] = (bucket.faixa_etaria[k] || 0) + v);
                 }
                 geral[yr] = bucket;
