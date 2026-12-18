@@ -1429,7 +1429,7 @@ $htmlHead = @'
 
         <div class="sidebar-period-hint">
             <span>Contagem exibida</span>
-            <strong id="sidebarPeriodLabel">2016–2026</strong>
+            <strong id="sidebarPeriodLabel">2016–2027</strong>
         </div>
 
         <div class="sidebar-scroll" id="sidebarList"></div>
@@ -1504,9 +1504,10 @@ $htmlHead = @'
                 <button class="year-pill" data-year="2024" onclick="setYear('2024')">2024</button>
                 <button class="year-pill" data-year="2025" onclick="setYear('2025')">2025</button>
                 <button class="year-pill" data-year="2026" onclick="setYear('2026')">2026</button>
+                <button class="year-pill" data-year="2027" onclick="setYear('2027')">2027</button>
 
-                <button class="year-pill consolidado active" data-year="Consolidado (2016-2026)" onclick="setYear('Consolidado (2016-2026)')">
-                    Consolidado 2016–2026
+                <button class="year-pill consolidado active" data-year="Consolidado (2016-2027)" onclick="setYear('Consolidado (2016-2027)')">
+                    Consolidado 2016–2027
                 </button>
             </div>
         </header>
@@ -1561,7 +1562,7 @@ $htmlHead = @'
                         <span style="color: var(--emerald-neon);">TOTAL</span>
                     </div>
                     <div class="kpi-value" id="kpiTotalPeriod">0</div>
-                    <div class="kpi-pill-bar" id="kpiActivePeriodLabel">Consolidado 2016–2026</div>
+                    <div class="kpi-pill-bar" id="kpiActivePeriodLabel">Consolidado 2016–2027</div>
                 </div>
 
                 <div class="kpi-card">
@@ -1599,7 +1600,7 @@ $htmlHead = @'
                         <div class="hud-card-header">
                             <div class="hud-card-title">
                                 <span class="title-accent-line"></span>
-                                <span>Evolução Histórica das Notificações (2000–2026)</span>
+                                <span>Evolução Histórica das Notificações (2000–2027)</span>
                             </div>
                             <span class="hud-tag" id="badgeMacroTimeline">SÉRIE ANUAL</span>
                         </div>
@@ -1614,7 +1615,7 @@ $htmlHead = @'
                                 <span class="title-accent-line"></span>
                                 <span id="rankingCardTitle">Principais Agravos no Período</span>
                             </div>
-                            <span class="hud-tag" id="rankingPeriodBadge">2016–2026</span>
+                            <span class="hud-tag" id="rankingPeriodBadge">2016–2027</span>
                         </div>
                         <div class="chart-box tall">
                             <canvas id="chartRanking"></canvas>
@@ -2013,7 +2014,7 @@ $htmlFoot = @'
 
         // State
         let currentDisease = "Todos os Agravos (Geral)";
-        let currentYear = "Consolidado (2016-2026)";
+        let currentYear = "Consolidado (2016-2027)";
         let currentTab = "overview";
         let prevKpiTotal = 0;
 
@@ -2046,7 +2047,7 @@ $htmlFoot = @'
         const GEA_NAME = "GEA (Doença Diarreica Aguda)";
         const COVID_NAME = "Covid-19";
         const MESES_LIST = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-        const ANOS_DETALHADOS = ["2016","2017","2018","2019","2020","2021","2022","2023","2024","2025","2026"];
+        const ANOS_DETALHADOS = ["2016","2017","2018","2019","2020","2021","2022","2023","2024","2025","2026","2027"];
         let liveStatusGEA = "";
         let liveStatusCOVID = "";
         let selectedNeighborhood = null;
@@ -2400,7 +2401,7 @@ $htmlFoot = @'
 
         // Dynamically update ALL sidebar counts whenever year or live data changes
         function updateSidebarBadges(animate = true) {
-            const periodShort = currentYear.includes("Consolidado") ? "2016–2026" : currentYear;
+            const periodShort = currentYear.includes("Consolidado") ? "2016–2027" : currentYear;
             document.getElementById("sidebarPeriodLabel").textContent = periodShort;
 
             const items = document.querySelectorAll("#sidebarList .nav-item");
@@ -2530,7 +2531,7 @@ $htmlFoot = @'
         function isDetailedYear() {
             if (currentYear.includes("Consolidado")) return true;
             const y = parseInt(currentYear, 10);
-            return y >= 2016 && y <= 2026;
+            return y >= 2016 && y <= 2027;
         }
 
         function getCurrentDetailedYearObj() {
@@ -2545,7 +2546,7 @@ $htmlFoot = @'
                     <span class="state-code">${code}</span>
                     <h3>${title}</h3>
                     <p>${desc}</p>
-                    ${showSwitchBtn ? `<button class="btn-primary-glow" onclick="setYear('Consolidado (2016-2026)')">Alternar para Consolidado 2016–2026</button>` : ''}
+                    ${showSwitchBtn ? `<button class="btn-primary-glow" onclick="setYear('Consolidado (2016-2027)')">Alternar para Consolidado 2016–2027</button>` : ''}
                 </div>
             `;
         }
@@ -2589,7 +2590,7 @@ $htmlFoot = @'
                 }
             } else {
                 document.getElementById("kpiActivePeriodLabel").textContent = currentYear.includes("Consolidado")
-                    ? "Consolidado 2016–2026"
+                    ? "Consolidado 2016–2027"
                     : `Ano-base ${currentYear}`;
             }
 
@@ -2705,7 +2706,7 @@ $htmlFoot = @'
                     isPre2011 ? "PERÍODO 2000–2010 ZERADO" : "SEM REGISTROS NO PERÍODO",
                     isPre2011 ? `Sem Monitoramento de Sorotipos e Unidades em ${currentYear}` : `Sem Notificações de Dengue em ${currentYear}`,
                     isPre2011
-                        ? "Conforme configurado, os registros de Dengue de 2000 a 2010 permanecem zerados. Selecione um ano entre <strong>2011 e 2026</strong> ou o <strong>Consolidado 2016–2026</strong>."
+                        ? "Conforme configurado, os registros de Dengue de 2000 a 2010 permanecem zerados. Selecione um ano entre <strong>2011 e 2027</strong> ou o <strong>Consolidado 2016–2027</strong>."
                         : "Não há notificações registradas nos arquivos DBF para o filtro selecionado.",
                     true
                 );
@@ -2910,7 +2911,7 @@ $htmlFoot = @'
                 nEl.innerHTML = buildNoticeHTML(
                     "RESTRIÇÃO TEMPORAL · 2000–2015",
                     "Monitoramento Clínico e Vacinal Covid-19 Disponível a partir de 2016",
-                    `Selecione um ano entre <strong>2020 e 2026</strong> ou <strong>Consolidado 2016–2026</strong> para visualizar sintomas, vacinação, doses e tipos de teste da base e-SUS Notifica local.`,
+                    `Selecione um ano entre <strong>2020 e 2027</strong> ou <strong>Consolidado 2016–2027</strong> para visualizar sintomas, vacinação, doses e tipos de teste da base e-SUS Notifica local.`,
                     true
                 );
                 nEl.style.display = "block";
@@ -3320,7 +3321,7 @@ $htmlFoot = @'
             });
 
             // Ranking Horizontal Bar Chart
-            document.getElementById("rankingPeriodBadge").textContent = currentYear.includes("Consolidado") ? "2016–2026" : currentYear;
+            document.getElementById("rankingPeriodBadge").textContent = currentYear.includes("Consolidado") ? "2016–2027" : currentYear;
 
             const rankItems = [];
             for (const dName of Object.keys(EPIDEMIO_DATA.historico_macro)) {
@@ -3390,7 +3391,7 @@ $htmlFoot = @'
                 toggleTabAvailability("epiweek", false, buildNoticeHTML(
                     "RESTRIÇÃO TEMPORAL · 2000–2015",
                     "Curva por Semana Epidemiológica Disponível a partir de 2016",
-                    `Os totais anuais de <strong>${currentYear}</strong> estão preservados na aba Visão Geral. A estratificação por Semana Epidemiológica (SE 01–53) está habilitada para os anos de 2016 a 2026 e Consolidado.`,
+                    `Os totais anuais de <strong>${currentYear}</strong> estão preservados na aba Visão Geral. A estratificação por Semana Epidemiológica (SE 01–53) está habilitada para os anos de 2016 a 2027 e Consolidado.`,
                     true
                 ));
                 return;
@@ -3615,7 +3616,7 @@ $htmlFoot = @'
                 toggleTabAvailability("seasonality", false, buildNoticeHTML(
                     "RESTRIÇÃO TEMPORAL · 2000–2015",
                     "Sazonalidade Mensal Disponível a partir de 2016",
-                    `Para o ano <strong>${currentYear}</strong>, os totais históricos estão preservados na Visão Geral. Selecione qualquer ano de 2016 a 2026 ou o Consolidado para explorar a sazonalidade mensal.`,
+                    `Para o ano <strong>${currentYear}</strong>, os totais históricos estão preservados na Visão Geral. Selecione qualquer ano de 2016 a 2027 ou o Consolidado para explorar a sazonalidade mensal.`,
                     true
                 ));
                 return;
@@ -3627,7 +3628,7 @@ $htmlFoot = @'
                 toggleTabAvailability("seasonality", false, buildNoticeHTML(
                     "DADO ANUAL",
                     "Detalhamento Mensal Não Disponível para este Agravo",
-                    `Consulte a série histórica completa (2000–2026) de <strong>${currentDisease}</strong> na aba Visão Geral.`,
+                    `Consulte a série histórica completa (2000–2027) de <strong>${currentDisease}</strong> na aba Visão Geral.`,
                     false
                 ));
                 return;
@@ -3790,7 +3791,7 @@ $htmlFoot = @'
                 toggleTabAvailability("neighborhood", false, buildNoticeHTML(
                     "RESTRIÇÃO TEMPORAL · 2000–2015",
                     "Estratificação Territorial Disponível a partir de 2016",
-                    `Selecione um ano entre 2016 e 2026 ou o Consolidado para visualizar o ranking de bairros de Itatiaia.`,
+                    `Selecione um ano entre 2016 e 2027 ou o Consolidado para visualizar o ranking de bairros de Itatiaia.`,
                     true
                 ));
                 return;
@@ -4155,7 +4156,7 @@ $htmlFoot = @'
                 toggleTabAvailability("age", false, buildNoticeHTML(
                     "RESTRIÇÃO TEMPORAL · 2000–2015",
                     "Perfil Etário Disponível a partir de 2016",
-                    `Selecione um ano entre 2016 e 2026 ou o Consolidado para explorar a distribuição por faixa etária.`,
+                    `Selecione um ano entre 2016 e 2027 ou o Consolidado para explorar a distribuição por faixa etária.`,
                     true
                 ));
                 return;
@@ -4275,7 +4276,7 @@ $htmlFoot = @'
                 toggleTabAvailability("sex", false, buildNoticeHTML(
                     "RESTRIÇÃO TEMPORAL · 2000–2015",
                     "Distribuição por Sexo Disponível a partir de 2016",
-                    `Selecione um ano entre 2016 e 2026 ou o Consolidado para visualizar a distribuição por sexo.`,
+                    `Selecione um ano entre 2016 e 2027 ou o Consolidado para visualizar a distribuição por sexo.`,
                     true
                 ));
                 return;
@@ -4578,7 +4579,7 @@ $htmlFoot = @'
             };
         }
 
-        function parseDdaDateJS(dtStr, defaultYear = "2026") {
+        function parseDdaDateJS(dtStr, defaultYear = String(Math.max(2026, Math.min(2027, new Date().getFullYear())))) {
             const s = (dtStr || "").trim();
             let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
             if (!m) m = s.match(/^(\d{1,2})\/(\d{2})(\d{4})$/);
@@ -4645,7 +4646,7 @@ $htmlFoot = @'
                 newMacro["Total"] = 0;
 
                 const newDet = {};
-                [...ANOS_DETALHADOS, "Consolidado (2016-2026)"].forEach(k => newDet[k] = makeEmptyGeaBucket());
+                [...ANOS_DETALHADOS, "Consolidado (2016-2027)"].forEach(k => newDet[k] = makeEmptyGeaBucket());
 
                 function detectDdaColMapJS(lines) {
                     const splitRow = (ln) => (ln || "").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.trim().replace(/^"|"$/g, '').toUpperCase());
@@ -4688,7 +4689,7 @@ $htmlFoot = @'
                             if (my && ANOS_DETALHADOS.includes(my[1])) yrVotes[my[1]] = (yrVotes[my[1]] || 0) + 1;
                         }
                     }
-                    const defaultYear = Object.keys(yrVotes).sort((a, b) => yrVotes[b] - yrVotes[a])[0] || "2026";
+                    const defaultYear = Object.keys(yrVotes).sort((a, b) => yrVotes[b] - yrVotes[a])[0] || String(Math.max(2026, Math.min(2027, new Date().getFullYear())));
                     const cell = (cols, idx) => (idx < cols.length ? (cols[idx] || "").trim() : "");
 
                     for (let i = 4; i < lines.length; i++) {
@@ -4738,7 +4739,7 @@ $htmlFoot = @'
                             else if (/^x$/i.test(cell(cols, cmap.pb))) pKey = "Plano B";
                             else if (/^x$/i.test(cell(cols, cmap.pc))) pKey = "Plano C";
 
-                            [yyyy, "Consolidado (2016-2026)"].forEach(bk => {
+                            [yyyy, "Consolidado (2016-2027)"].forEach(bk => {
                                 newDet[bk].mes[mName]++;
                                 newDet[bk].semana_epi[seKey]++;
                                 newDet[bk].faixa_etaria[fxKey]++;
@@ -4916,7 +4917,7 @@ $htmlFoot = @'
                 newMacro["Total"] = 0;
 
                 const newDet = {};
-                [...ANOS_DETALHADOS, "Consolidado (2016-2026)"].forEach(k => newDet[k] = makeEmptyCovidBucketJS());
+                [...ANOS_DETALHADOS, "Consolidado (2016-2027)"].forEach(k => newDet[k] = makeEmptyCovidBucketJS());
 
                 let parsedCount = 0;
                 for (let i = 1; i < matrix.length; i++) {
@@ -4986,7 +4987,7 @@ $htmlFoot = @'
                         }
                     });
 
-                    [yyyy, "Consolidado (2016-2026)"].forEach(bk => {
+                    [yyyy, "Consolidado (2016-2027)"].forEach(bk => {
                         const b = newDet[bk];
                         b.mes[mName]++;
                         b.semana_epi[seKey]++;
@@ -5028,7 +5029,7 @@ $htmlFoot = @'
 
         function rebuildGeralAggregation() {
             const geral = {};
-            const keys = [...ANOS_DETALHADOS, "Consolidado (2016-2026)"];
+            const keys = [...ANOS_DETALHADOS, "Consolidado (2016-2027)"];
             keys.forEach(yr => {
                 const mes = {}; MESES_LIST.forEach(m => mes[m] = 0);
                 const se = {}; for (let i = 1; i <= 53; i++) se["SE " + String(i).padStart(2, '0')] = 0;

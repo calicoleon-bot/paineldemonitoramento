@@ -21,8 +21,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 IBGE_ITATIAIA = "330225"
-YEARS_ALL = [str(y) for y in range(2000, 2027)]
-YEARS_DETAIL = [str(y) for y in range(2016, 2027)]
+YEARS_ALL = [str(y) for y in range(2000, 2028)]
+YEARS_DETAIL = [str(y) for y in range(2016, 2028)]
+CONSOLIDADO_LABEL = "Consolidado (2016-2027)"
 MESES_NOMES = [
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
     "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
@@ -681,7 +682,7 @@ def _query_tabnet_macro_and_dims(spec, extra_pairs=None):
         print(f"Aviso macro ({name}): {e}")
         macro_row = None
 
-    ag_buckets = {k: empty_bucket() for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]}
+    ag_buckets = {k: empty_bucket() for k in YEARS_DETAIL + [CONSOLIDADO_LABEL]}
     success_any = False
     dims_ok = True
     for dim_key, linha_expr in spec.get("dims", {}).items():
@@ -712,27 +713,27 @@ def _query_tabnet_macro_and_dims(spec, extra_pairs=None):
                         mk = std_mes(row_lbl)
                         if mk:
                             ag_buckets[y]["mes"][mk] += v
-                            ag_buckets["Consolidado (2016-2026)"]["mes"][mk] += v
+                            ag_buckets[CONSOLIDADO_LABEL]["mes"][mk] += v
                     elif dim_key == "semana_epi":
                         sk = std_se(row_lbl)
                         if sk:
                             ag_buckets[y]["semana_epi"][sk] += v
-                            ag_buckets["Consolidado (2016-2026)"]["semana_epi"][sk] += v
+                            ag_buckets[CONSOLIDADO_LABEL]["semana_epi"][sk] += v
                     elif dim_key == "sexo":
                         sx = std_sexo(row_lbl)
                         ag_buckets[y]["sexo"][sx] += v
-                        ag_buckets["Consolidado (2016-2026)"]["sexo"][sx] += v
+                        ag_buckets[CONSOLIDADO_LABEL]["sexo"][sx] += v
                     elif dim_key == "faixa_etaria":
                         ag_buckets[y]["faixa_etaria"][row_lbl] = ag_buckets[y]["faixa_etaria"].get(row_lbl, 0) + v
-                        ag_buckets["Consolidado (2016-2026)"]["faixa_etaria"][row_lbl] = (
-                            ag_buckets["Consolidado (2016-2026)"]["faixa_etaria"].get(row_lbl, 0) + v
+                        ag_buckets[CONSOLIDADO_LABEL]["faixa_etaria"][row_lbl] = (
+                            ag_buckets[CONSOLIDADO_LABEL]["faixa_etaria"].get(row_lbl, 0) + v
                         )
                     elif dim_key == "bairros":
                         bk = std_bairro(row_lbl)
                         if bk:
                             ag_buckets[y]["bairros"][bk] = ag_buckets[y]["bairros"].get(bk, 0) + v
-                            ag_buckets["Consolidado (2016-2026)"]["bairros"][bk] = (
-                                ag_buckets["Consolidado (2016-2026)"]["bairros"].get(bk, 0) + v
+                            ag_buckets[CONSOLIDADO_LABEL]["bairros"][bk] = (
+                                ag_buckets[CONSOLIDADO_LABEL]["bairros"].get(bk, 0) + v
                             )
         except Exception as e:
             dims_ok = False
@@ -769,7 +770,7 @@ def _query_tabnet_macro_and_dims(spec, extra_pairs=None):
                             continue
                         b_dict_y = ag_buckets[y]["bairros_mes"].setdefault(bk, {})
                         b_dict_y[mk] = b_dict_y.get(mk, 0) + iv
-                        b_dict_c = ag_buckets["Consolidado (2016-2026)"]["bairros_mes"].setdefault(bk, {})
+                        b_dict_c = ag_buckets[CONSOLIDADO_LABEL]["bairros_mes"].setdefault(bk, {})
                         b_dict_c[mk] = b_dict_c.get(mk, 0) + iv
             except Exception as e:
                 print(f"Aviso dimensão cruzada ({name} / bairros_mes / {y}): {e}")
@@ -853,9 +854,9 @@ def sync_single_disease(spec):
                     "descartado": d_det[y],
                     "sem_resultado": sem_y,
                 }
-            det_buckets["Consolidado (2016-2026)"]["por_classif"] = {
-                "confirmado": c_det["Consolidado (2016-2026)"],
-                "descartado": d_det["Consolidado (2016-2026)"],
+            det_buckets[CONSOLIDADO_LABEL]["por_classif"] = {
+                "confirmado": c_det[CONSOLIDADO_LABEL],
+                "descartado": d_det[CONSOLIDADO_LABEL],
                 "sem_resultado": cons_sem,
             }
 
@@ -947,7 +948,7 @@ def fetch_sivep_dda_google_sheet():
     gea_macro["Total"] = 0
 
     gea_det = {}
-    for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]:
+    for k in YEARS_DETAIL + [CONSOLIDADO_LABEL]:
         b = empty_bucket()
         b["sexo_nao_aplicavel"] = True
         b["plano_tratamento"] = {"Plano A": 0, "Plano B": 0, "Plano C": 0, "Ignorado": 0}
@@ -983,7 +984,7 @@ def fetch_sivep_dda_google_sheet():
                 my = re.search(r"/(\d{4})$", r[dt_idx].strip())
                 if my and my.group(1) in YEARS_DETAIL:
                     yr_votes[my.group(1)] = yr_votes.get(my.group(1), 0) + 1
-        default_year = max(yr_votes, key=yr_votes.get) if yr_votes else "2026"
+        default_year = max(yr_votes, key=yr_votes.get) if yr_votes else str(max(2026, min(2027, datetime.now().year)))
 
         def cell(r, idx):
             return r[idx].strip() if idx < len(r) else ""
@@ -1040,7 +1041,7 @@ def fetch_sivep_dda_google_sheet():
                 elif cell(row, cmap["pc"]).lower() == "x":
                     p_key = "Plano C"
 
-                for bk in (yyyy, "Consolidado (2016-2026)"):
+                for bk in (yyyy, CONSOLIDADO_LABEL):
                     gea_det[bk]["mes"][m_name] += 1
                     gea_det[bk]["semana_epi"][se_key] += 1
                     gea_det[bk]["faixa_etaria"][fx_key] += 1
@@ -1341,9 +1342,34 @@ def main():
     else:
         detalhado.pop("COVID-19 (Casos Confirmados)", None)
 
+    # 3c. Garantir estrutura de todos os anos (2000-2027) e Consolidado (2016-2027) em todos os agravos
+    for row_m in macro.values():
+        if isinstance(row_m, dict):
+            for y in YEARS_ALL:
+                row_m.setdefault(y, 0)
+    for cls_obj in classif_macro.values():
+        if isinstance(cls_obj, dict):
+            for row_c in cls_obj.values():
+                if isinstance(row_c, dict):
+                    for y in YEARS_ALL:
+                        row_c.setdefault(y, 0)
+    for ag_name, ag_obj in detalhado.items():
+        if ag_name == "Todos os Agravos (Geral)" or not isinstance(ag_obj, dict):
+            continue
+        if "Consolidado (2016-2026)" in ag_obj and CONSOLIDADO_LABEL not in ag_obj:
+            ag_obj[CONSOLIDADO_LABEL] = ag_obj.pop("Consolidado (2016-2026)")
+        else:
+            ag_obj.pop("Consolidado (2016-2026)", None)
+        for y in YEARS_DETAIL:
+            if y not in ag_obj:
+                b_new = empty_bucket()
+                if ag_name in classif_macro:
+                    b_new["por_classif"] = {ck: empty_bucket() for ck in ("confirmado", "descartado", "sem_resultado")}
+                ag_obj[y] = b_new
+
     # 4. Recalcular agregação "Todos os Agravos (Geral)"
     geral = {}
-    for k in YEARS_DETAIL + ["Consolidado (2016-2026)"]:
+    for k in YEARS_DETAIL + [CONSOLIDADO_LABEL]:
         b = empty_bucket()
         for ag_name, ag_obj in detalhado.items():
             if ag_name == "Todos os Agravos (Geral)":
@@ -1380,6 +1406,8 @@ def main():
     full_data["detalhado"] = detalhado
     full_data["classif_macro"] = classif_macro
     full_data["classificacao_meta"] = classificacao_meta
+    full_data.setdefault("metadados", {})["anos_disponiveis"] = YEARS_ALL
+    full_data["metadados"]["anos_detalhados"] = YEARS_DETAIL + [CONSOLIDADO_LABEL]
     full_data["metadados"]["data_atualizacao"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with open("clean_itatiaia.json", "w", encoding="utf-8") as f:

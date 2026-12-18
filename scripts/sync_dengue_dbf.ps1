@@ -1,9 +1,9 @@
 ﻿# ==============================================================================
 # Sincronizador Automático dos Agravos Locais (c:\Users\Cliente\Desktop\CSV)
 # Respeita estritamente a pasta de cada agravo:
-#   - CSV\DENGUE      -> Dengue (DBF SINAN · ID_AGRAVO A90 · 2011-2026)
-#   - CSV\CHIKUNGUNYA -> Chikungunya (DBF/CSV SINAN · ID_AGRAVO A92)
-#   - CSV\Covid-19    -> Covid-19 (CSV e-SUS Notifica · Confirmados/Descartados/Sem Resultado)
+#   - CSV\DENGUE      -> Dengue (DBF SINAN · ID_AGRAVO A90 · 2011-2027)
+#   - CSV\CHIKUNGUNYA -> Chikungunya (DBF/CSV SINAN · ID_AGRAVO A92 · até 2027)
+#   - CSV\Covid-19    -> Covid-19 (CSV e-SUS Notifica · Confirmados/Descartados/Sem Resultado · até 2027)
 # Demais agravos permanecem atualizados pelo TabNet SES-RJ e Planilha Google SIVEP-DDA.
 # ==============================================================================
 param(
@@ -21,9 +21,10 @@ Add-Type -AssemblyName Microsoft.VisualBasic
 $encLatin1 = [System.Text.Encoding]::GetEncoding("ISO-8859-1")
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
-$anosAll    = 2000..2026 | ForEach-Object { "$_" }
-$anosValid  = 2011..2026 | ForEach-Object { "$_" }
-$anosDet    = 2016..2026 | ForEach-Object { "$_" }
+$anosAll    = 2000..2027 | ForEach-Object { "$_" }
+$anosValid  = 2011..2027 | ForEach-Object { "$_" }
+$anosDet    = 2016..2027 | ForEach-Object { "$_" }
+$consolidadoLabel = "Consolidado (2016-2027)"
 $classifKeys = @("confirmado", "descartado", "sem_resultado")
 $mesesNomes = @("Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro")
 $seKeys     = 1..53 | ForEach-Object { "SE " + $_.ToString("00") }
@@ -411,7 +412,7 @@ function Invoke-SinanDiseaseFolder {
     $macro = New-MacroRow
     $classifMacro = New-ClassifMacroObj
     $det = [ordered]@{}
-    foreach ($k in ($anosDet + @("Consolidado (2016-2026)"))) {
+    foreach ($k in ($anosDet + @($consolidadoLabel))) {
         $bTotal = New-SinanBucket
         $porCls = [ordered]@{}
         foreach ($ck in $classifKeys) { $porCls[$ck] = New-SinanBucket }
@@ -422,7 +423,7 @@ function Invoke-SinanDiseaseFolder {
     $extras = $null
     if ($CollectDengueExtras) {
         $extras = [ordered]@{}
-        foreach ($k in ($anosValid + @("Consolidado (2016-2026)"))) {
+        foreach ($k in ($anosValid + @($consolidadoLabel))) {
             $extras[$k] = New-DengueExtrasBucket
         }
     }
@@ -484,7 +485,7 @@ function Invoke-SinanDiseaseFolder {
                 $soroKey = Decode-Sorotipo $r["SOROTIPO"]
                 $unidLbl = Resolve-UnidadeNotificadora $r["ID_UNIDADE"]
                 $extrasTargets = @($yr)
-                if ($anosDet -contains $yr) { $extrasTargets += "Consolidado (2016-2026)" }
+                if ($anosDet -contains $yr) { $extrasTargets += $consolidadoLabel }
                 foreach ($ek in $extrasTargets) {
                     $exB = $extras[$ek]
                     $exC = $exB["por_classif"][$clsKey]
@@ -514,7 +515,7 @@ function Invoke-SinanDiseaseFolder {
                 $fxKey   = Decode-SinanFaixaEtaria $r["NU_IDADE_N"]
                 $bStd    = Std-Bairro $r["NM_BAIRRO"]
 
-                foreach ($bk in @($yr, "Consolidado (2016-2026)")) {
+                foreach ($bk in @($yr, $consolidadoLabel)) {
                     $b = $det[$bk]
                     $bc = $b["por_classif"][$clsKey]
                     foreach ($targetB in @($b, $bc)) {
@@ -542,7 +543,7 @@ function Invoke-CovidLocalFolder {
     $macro = New-MacroRow
     $classifMacro = New-ClassifMacroObj
     $det = [ordered]@{}
-    foreach ($k in ($anosDet + @("Consolidado (2016-2026)"))) {
+    foreach ($k in ($anosDet + @($consolidadoLabel))) {
         $bTotal = New-CovidBucket
         $porCls = [ordered]@{}
         foreach ($ck in $classifKeys) { $porCls[$ck] = New-CovidBucket }
@@ -748,7 +749,7 @@ function Invoke-CovidLocalFolder {
                     if ($t3) { $testsDone.Add($t3) }
                 }
 
-                foreach ($bk in @($yyyy, "Consolidado (2016-2026)")) {
+                foreach ($bk in @($yyyy, $consolidadoLabel)) {
                     $b = $det[$bk]
                     $bc = $b["por_classif"][$clsKey]
                     foreach ($tb in @($b, $bc)) {
@@ -875,14 +876,100 @@ $full.classificacao_meta | Add-Member -MemberType NoteProperty -Name "Covid-19" 
 if ($full.metadados.PSObject.Properties.Name -contains "covid_sheet_csv_url") {
     $full.metadados.PSObject.Properties.Remove("covid_sheet_csv_url")
 }
-$full.metadados | Add-Member -MemberType NoteProperty -Name "dengue_fonte" -Value "Arquivos DBF SINAN locais · Pasta DENGUE (2011-2026)" -Force
+$full.metadados | Add-Member -MemberType NoteProperty -Name "dengue_fonte" -Value "Arquivos DBF SINAN locais · Pasta DENGUE (2011-2027)" -Force
 $full.metadados | Add-Member -MemberType NoteProperty -Name "chikungunya_fonte" -Value "Arquivos DBF/CSV SINAN locais · Pasta CHIKUNGUNYA" -Force
 $full.metadados | Add-Member -MemberType NoteProperty -Name "covid_fonte" -Value "Arquivos CSV e-SUS Notifica locais · Pasta Covid-19" -Force
+$full.metadados | Add-Member -MemberType NoteProperty -Name "anos_disponiveis" -Value $anosAll -Force
+$full.metadados | Add-Member -MemberType NoteProperty -Name "anos_detalhados" -Value ($anosDet + @($consolidadoLabel)) -Force
 $full.metadados.data_atualizacao = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+
+# Garantir todos os anos (incluindo 2027 zerado) e Consolidado (2016-2027) em TODOS os agravos do painel
+function New-EmptyDetBucketLike($templateBucket) {
+    $mes = [ordered]@{}; foreach ($m in $mesesNomes) { $mes[$m] = 0 }
+    $se  = [ordered]@{}; foreach ($s in $seKeys) { $se[$s] = 0 }
+    $nb = [ordered]@{
+        mes = $mes
+        semana_epi = $se
+        sexo = [ordered]@{ "Feminino" = 0; "Masculino" = 0; "Ignorado" = 0 }
+        faixa_etaria = [ordered]@{}
+        bairros = [ordered]@{}
+        bairros_mes = [ordered]@{}
+    }
+    if ($templateBucket) {
+        if ($templateBucket.PSObject.Properties.Name -contains "sexo_nao_aplicavel" -and $templateBucket.sexo_nao_aplicavel) {
+            $nb["sexo_nao_aplicavel"] = $true
+        }
+        foreach ($extraDim in @("plano_tratamento", "zona")) {
+            if ($templateBucket.PSObject.Properties.Name -contains $extraDim -and $templateBucket.$extraDim) {
+                $dOrd = [ordered]@{}
+                foreach ($ep in $templateBucket.$extraDim.PSObject.Properties) { $dOrd[$ep.Name] = 0 }
+                $nb[$extraDim] = $dOrd
+            }
+        }
+        if ($templateBucket.PSObject.Properties.Name -contains "faixa_etaria" -and $templateBucket.faixa_etaria) {
+            foreach ($fp in $templateBucket.faixa_etaria.PSObject.Properties) { $nb["faixa_etaria"][$fp.Name] = 0 }
+        }
+    }
+    return $nb
+}
+
+foreach ($hmProp in $full.historico_macro.PSObject.Properties) {
+    $hmRow = $hmProp.Value
+    if ($hmRow -and ($hmRow -is [PSCustomObject])) {
+        foreach ($y in $anosAll) {
+            if (-not ($hmRow.PSObject.Properties.Name -contains $y)) {
+                $hmRow | Add-Member -MemberType NoteProperty -Name $y -Value 0 -Force
+            }
+        }
+    }
+}
+foreach ($cmProp in $full.classif_macro.PSObject.Properties) {
+    $cmObj = $cmProp.Value
+    if ($cmObj -and ($cmObj -is [PSCustomObject])) {
+        foreach ($ckProp in $cmObj.PSObject.Properties) {
+            $cRow = $ckProp.Value
+            if ($cRow -and ($cRow -is [PSCustomObject])) {
+                foreach ($y in $anosAll) {
+                    if (-not ($cRow.PSObject.Properties.Name -contains $y)) {
+                        $cRow | Add-Member -MemberType NoteProperty -Name $y -Value 0 -Force
+                    }
+                }
+            }
+        }
+    }
+}
+foreach ($agProp in $full.detalhado.PSObject.Properties) {
+    if ($agProp.Name -eq "Todos os Agravos (Geral)") { continue }
+    $agObj = $agProp.Value
+    if (-not $agObj -or -not ($agObj -is [PSCustomObject])) { continue }
+    $oldConsKey = "Consolidado (2016-2026)"
+    if ($agObj.PSObject.Properties.Name -contains $oldConsKey) {
+        if (-not ($agObj.PSObject.Properties.Name -contains $consolidadoLabel)) {
+            $agObj | Add-Member -MemberType NoteProperty -Name $consolidadoLabel -Value $agObj.$oldConsKey -Force
+        }
+        $agObj.PSObject.Properties.Remove($oldConsKey)
+    }
+    $tmpl = $agObj.'2026'
+    if (-not $tmpl) { $tmpl = $agObj.$consolidadoLabel }
+    foreach ($y in $anosDet) {
+        if (-not ($agObj.PSObject.Properties.Name -contains $y)) {
+            $nb = New-EmptyDetBucketLike $tmpl
+            if ($tmpl -and ($tmpl.PSObject.Properties.Name -contains "por_classif") -and $tmpl.por_classif) {
+                $pCls = [ordered]@{}
+                foreach ($ck in $classifKeys) {
+                    $subTmpl = $tmpl.por_classif.$ck
+                    $pCls[$ck] = New-EmptyDetBucketLike $subTmpl
+                }
+                $nb["por_classif"] = $pCls
+            }
+            $agObj | Add-Member -MemberType NoteProperty -Name $y -Value $nb -Force
+        }
+    }
+}
 
 # Recalcular "Todos os Agravos (Geral)"
 $geral = [ordered]@{}
-foreach ($k in ($anosDet + @("Consolidado (2016-2026)"))) {
+foreach ($k in ($anosDet + @($consolidadoLabel))) {
     $mes = [ordered]@{}; foreach ($m in $mesesNomes) { $mes[$m] = 0 }
     $se  = [ordered]@{}; foreach ($s in $seKeys) { $se[$s] = 0 }
     $gb = [ordered]@{ mes = $mes; semana_epi = $se; sexo = [ordered]@{ "Feminino" = 0; "Masculino" = 0; "Ignorado" = 0 }; faixa_etaria = [ordered]@{}; bairros = [ordered]@{}; bairros_mes = [ordered]@{} }
@@ -944,9 +1031,9 @@ if (Test-Path $genScript) {
     }
 }
 
-Write-Output "Dengue (pasta DENGUE): Total=$($dengueRes.Macro['Total']) | Conf=$($dengueRes.ClassifMacro['confirmado']['Total']) | Desc=$($dengueRes.ClassifMacro['descartado']['Total']) | S/Res=$($dengueRes.ClassifMacro['sem_resultado']['Total']) | 2026=$($dengueRes.Macro['2026'])"
-Write-Output "Chikungunya (pasta CHIKUNGUNYA): Total=$($chikRes.Macro['Total']) | Conf=$($chikRes.ClassifMacro['confirmado']['Total']) | Desc=$($chikRes.ClassifMacro['descartado']['Total']) | S/Res=$($chikRes.ClassifMacro['sem_resultado']['Total']) | 2026=$($chikRes.Macro['2026'])"
-Write-Output "Covid-19 (pasta Covid-19): Total=$($covidRes.Macro['Total']) | Conf=$($covidRes.ClassifMacro['confirmado']['Total']) | Desc=$($covidRes.ClassifMacro['descartado']['Total']) | S/Res=$($covidRes.ClassifMacro['sem_resultado']['Total']) | 2026=$($covidRes.Macro['2026'])"
+Write-Output "Dengue (pasta DENGUE): Total=$($dengueRes.Macro['Total']) | Conf=$($dengueRes.ClassifMacro['confirmado']['Total']) | Desc=$($dengueRes.ClassifMacro['descartado']['Total']) | S/Res=$($dengueRes.ClassifMacro['sem_resultado']['Total']) | 2026=$($dengueRes.Macro['2026']) | 2027=$($dengueRes.Macro['2027'])"
+Write-Output "Chikungunya (pasta CHIKUNGUNYA): Total=$($chikRes.Macro['Total']) | Conf=$($chikRes.ClassifMacro['confirmado']['Total']) | Desc=$($chikRes.ClassifMacro['descartado']['Total']) | S/Res=$($chikRes.ClassifMacro['sem_resultado']['Total']) | 2026=$($chikRes.Macro['2026']) | 2027=$($chikRes.Macro['2027'])"
+Write-Output "Covid-19 (pasta Covid-19): Total=$($covidRes.Macro['Total']) | Conf=$($covidRes.ClassifMacro['confirmado']['Total']) | Desc=$($covidRes.ClassifMacro['descartado']['Total']) | S/Res=$($covidRes.ClassifMacro['sem_resultado']['Total']) | 2026=$($covidRes.Macro['2026']) | 2027=$($covidRes.Macro['2027'])"
 
 # Enviar atomicamente para o GitHub (se configurado em %LOCALAPPDATA%\VigilanciaItatiaia\github_config.json)
 $cfgPath = Join-Path $env:LOCALAPPDATA "VigilanciaItatiaia\github_config.json"
