@@ -1099,6 +1099,43 @@ $htmlHead = @'
             white-space: nowrap;
         }
 
+        .hud-card-controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+
+        .btn-chart-dl {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 9px;
+            border-radius: 6px;
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            background: rgba(6, 182, 212, 0.08);
+            color: var(--cyan-bright);
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+        }
+        .btn-chart-dl:hover {
+            background: rgba(0, 255, 157, 0.14);
+            border-color: var(--emerald-neon);
+            color: var(--emerald-neon);
+            transform: translateY(-1px);
+        }
+        .btn-chart-dl svg {
+            width: 12px;
+            height: 12px;
+        }
+        @media print {
+            .btn-chart-dl { display: none !important; }
+        }
+
         .chart-box {
             position: relative;
             flex: 1;
@@ -1461,6 +1498,10 @@ $htmlHead = @'
                     <button class="btn-exec" onclick="exportDataCSV()">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
                         <span>Exportar CSV</span>
+                    </button>
+                    <button class="btn-exec" onclick="downloadVisibleCharts()" title="Baixar todos os gráficos visíveis desta aba em PNG">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+                        <span>Baixar Gráficos</span>
                     </button>
                     <button class="btn-exec" onclick="window.print()">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
@@ -2069,9 +2110,10 @@ $htmlFoot = @'
 
         document.addEventListener("DOMContentLoaded", () => {
             initSidebar();
+            initChartDownloadButtons();
             updateFooterTimestamp();
             renderDashboard(false);
-            // Automatically fetch live SIVEP-DDA & COVID-19 Google Sheets on page load
+            // Automatically fetch live SIVEP-DDA Google Sheets on page load
             syncAllLiveSheets(false);
         });
 
@@ -5080,6 +5122,151 @@ $htmlFoot = @'
             a.click();
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
+        }
+
+        // Inject crisp PNG download buttons onto every chart card header
+        function initChartDownloadButtons() {
+            const cards = document.querySelectorAll(".hud-card");
+            cards.forEach(card => {
+                const canvas = card.querySelector("canvas[id]");
+                const hdr = card.querySelector(".hud-card-header");
+                if (!canvas || !hdr || hdr.querySelector(".btn-chart-dl")) return;
+
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "btn-chart-dl";
+                btn.title = "Baixar este gráfico em PNG";
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    downloadChartPNG(canvas.id);
+                };
+                btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg><span>PNG</span>`;
+
+                const rightChild = hdr.lastElementChild;
+                if (rightChild && rightChild.tagName === "DIV" && !rightChild.classList.contains("hud-card-title")) {
+                    rightChild.appendChild(btn);
+                } else {
+                    const wrap = document.createElement("div");
+                    wrap.className = "hud-card-controls";
+                    if (rightChild && !rightChild.classList.contains("hud-card-title")) {
+                        hdr.insertBefore(wrap, rightChild);
+                        wrap.appendChild(rightChild);
+                    } else {
+                        hdr.appendChild(wrap);
+                    }
+                    wrap.appendChild(btn);
+                }
+            });
+        }
+
+        function sanitizeFileSlug(str) {
+            return (str || "")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "_")
+                .replace(/^_+|_+$/g, "");
+        }
+
+        function downloadChartPNG(canvasId) {
+            const srcCanvas = document.getElementById(canvasId);
+            if (!srcCanvas || srcCanvas.width === 0 || srcCanvas.height === 0) return;
+
+            const card = srcCanvas.closest(".hud-card");
+            const titleEl = card ? card.querySelector(".hud-card-title") : null;
+            const chartTitle = titleEl ? titleEl.innerText.replace(/\s+/g, " ").trim() : canvasId;
+
+            const dpr = Math.max(window.devicePixelRatio || 1, 1.5);
+            const padX = Math.round(28 * dpr);
+            const hdrH = Math.round(74 * dpr);
+            const ftrH = Math.round(34 * dpr);
+            const padBot = Math.round(14 * dpr);
+
+            const drawW = Math.max(srcCanvas.width, Math.round(680 * dpr));
+            const chartDrawW = srcCanvas.width;
+            const chartDrawH = srcCanvas.height;
+            const offsetX = Math.round((drawW - chartDrawW) / 2) + padX;
+            const outW = drawW + padX * 2;
+            const outH = hdrH + chartDrawH + padBot + ftrH;
+
+            const out = document.createElement("canvas");
+            out.width = outW;
+            out.height = outH;
+            const ctx = out.getContext("2d");
+
+            // Dark HUD background & subtle gradient border
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, outH);
+            bgGrad.addColorStop(0, "#081221");
+            bgGrad.addColorStop(1, "#050b15");
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, outW, outH);
+
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+            ctx.lineWidth = Math.max(1.5, 1.2 * dpr);
+            ctx.strokeRect(1, 1, outW - 2, outH - 2);
+
+            // Top accent bar
+            const barGrad = ctx.createLinearGradient(padX, 0, padX, Math.round(26 * dpr));
+            barGrad.addColorStop(0, "#00ff9d");
+            barGrad.addColorStop(1, "#38bdf8");
+            ctx.fillStyle = barGrad;
+            ctx.fillRect(padX, Math.round(20 * dpr), Math.round(4 * dpr), Math.round(26 * dpr));
+
+            // Title & context subtitle
+            ctx.fillStyle = "#f8fafc";
+            ctx.font = `700 ${Math.round(16 * dpr)}px "Plus Jakarta Sans", "Segoe UI", sans-serif`;
+            ctx.fillText(chartTitle, padX + Math.round(14 * dpr), Math.round(35 * dpr));
+
+            const clsActive = hasClassif(currentDisease);
+            let subParts = [currentDisease, currentYear];
+            if (clsActive) {
+                const clsLabels = getActiveClassifs(currentDisease).map(k => CLS_META[k]?.label || k);
+                subParts.push(clsLabels.join(" + "));
+            }
+            if (canvasId === "chartBairrosMes" && selectedNeighborhood) {
+                subParts.push(`Bairro: ${selectedNeighborhood}`);
+            }
+            ctx.fillStyle = "#94a3b8";
+            ctx.font = `500 ${Math.round(11.5 * dpr)}px "JetBrains Mono", Consolas, monospace`;
+            ctx.fillText(subParts.join("  ·  "), padX + Math.round(14 * dpr), Math.round(55 * dpr));
+
+            // Divider line under header
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+            ctx.lineWidth = Math.max(1, dpr * 0.8);
+            ctx.beginPath();
+            ctx.moveTo(padX, hdrH - Math.round(8 * dpr));
+            ctx.lineTo(outW - padX, hdrH - Math.round(8 * dpr));
+            ctx.stroke();
+
+            // Draw actual rendered Chart.js canvas
+            ctx.drawImage(srcCanvas, offsetX, hdrH, chartDrawW, chartDrawH);
+
+            // Footer watermark
+            ctx.fillStyle = "#64748b";
+            ctx.font = `500 ${Math.round(10.5 * dpr)}px "JetBrains Mono", Consolas, monospace`;
+            ctx.fillText("Vigilância Epidemiológica de Itatiaia-RJ · Painel Oficial", padX, outH - Math.round(14 * dpr));
+
+            const dateStr = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+            const rightMetrics = ctx.measureText(dateStr);
+            ctx.fillText(dateStr, outW - padX - rightMetrics.width, outH - Math.round(14 * dpr));
+
+            const extraSlug = (canvasId === "chartBairrosMes" && selectedNeighborhood) ? "_" + sanitizeFileSlug(selectedNeighborhood) : "";
+            const fileName = `${sanitizeFileSlug(currentDisease)}_${sanitizeFileSlug(currentYear)}_${sanitizeFileSlug(chartTitle)}${extraSlug}.png`;
+
+            const link = document.createElement("a");
+            link.download = fileName;
+            link.href = out.toDataURL("image/png", 1.0);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function downloadVisibleCharts() {
+            const visibleCanvases = Array.from(document.querySelectorAll(".hud-card canvas[id]"))
+                .filter(c => c.offsetParent !== null && c.width > 0 && c.height > 0);
+            visibleCanvases.forEach((c, idx) => {
+                setTimeout(() => downloadChartPNG(c.id), idx * 280);
+            });
         }
     </script>
 </body>
