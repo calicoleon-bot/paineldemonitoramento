@@ -5279,5 +5279,7 @@ $fullHtml = $htmlHead + $rawJson + $htmlFoot
 Write-Output "index.html gerado com sucesso! Tamanho: $((Get-Item 'index.html').Length) bytes"
 
 $artifactPath = "C:\Users\Cliente\.gemini\antigravity\brain\c292e8c0-3f5e-42d3-9912-da6df1fd18a9\dashboard_itatiaia.html"
-[System.IO.File]::WriteAllText($artifactPath, $fullHtml, $utf8NoBom)
-Write-Output "Artefato dashboard_itatiaia.html atualizado com sucesso!"
+if (Test-Path (Split-Path -Parent $artifactPath)) {
+    [System.IO.File]::WriteAllText($artifactPath, $fullHtml, $utf8NoBom)
+    Write-Output "Artefato dashboard_itatiaia.html atualizado com sucesso!"
+}
